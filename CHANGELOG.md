@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.14.0] - 2026-11-30
+### Added
+- Phase 13 (API side): Accounts Receivable Ledger & Transactional Payment Posting (`PaymentController`):
+  - `GET /v1/payments` (paginated AR payment ledger with invoice & customer joins, search across invoice/customer/OR/reference numbers, method filter, and `meta.summary` totals for `total_posted`, `cash_total`, `gcash_total`, `bank_transfer_total`).
+  - `GET /v1/invoices/{invoice_id}/payments` (chronological payments for a specific invoice) and `payments` array on `GET /v1/invoices/{id}`.
+  - `POST /v1/invoices/{invoice_id}/payments` (transactional payment posting with `SELECT ... FOR UPDATE` row lock, `Idempotency-Key` header / `idempotency_key` body enforcement with safe replay and 409 cross-invoice conflict protection, partial/full balance calculation transitioning invoice status to `partially_paid` or `paid`, and `payment.posted` audit log).
+- 4 new integration tests in `tests/PaymentTest.php` (105 total).
+
 ## [0.13.0] - 2026-11-30
 ### Added
 - Phase 12 (API side): Sales & Invoicing (`InvoiceController`):

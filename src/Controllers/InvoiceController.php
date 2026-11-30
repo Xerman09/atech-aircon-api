@@ -413,7 +413,7 @@ final class InvoiceController
     }
 
     /** @return array<string, mixed> */
-    private function fetchFullInvoice(int $businessId, int $id): array
+    public function fetchFullInvoice(int $businessId, int $id): array
     {
         $row = $this->findInvoiceOrFail($businessId, $id);
         $itemsStmt = $this->pdo->prepare(
@@ -445,6 +445,27 @@ final class InvoiceController
         ]));
         $formatted['item_count'] = count($items);
         $formatted['items'] = $items;
+
+        $payStmt = $this->pdo->prepare(
+            'SELECT id, payment_date, amount, currency, method, reference_number, or_number, status, notes, created_at
+             FROM payments
+             WHERE business_id = :business_id AND invoice_id = :invoice_id AND is_deleted = 0
+             ORDER BY payment_date DESC, id DESC'
+        );
+        $payStmt->execute(['business_id' => $businessId, 'invoice_id' => $id]);
+        $formatted['payments'] = array_map(static fn (array $p): array => [
+            'id' => (int) $p['id'],
+            'payment_date' => $p['payment_date'],
+            'amount' => round((float) $p['amount'], 2),
+            'currency' => $p['currency'],
+            'method' => $p['method'],
+            'reference_number' => $p['reference_number'],
+            'or_number' => $p['or_number'],
+            'status' => $p['status'],
+            'notes' => $p['notes'],
+            'created_at' => Time::iso($p['created_at'] ?? null),
+        ], $payStmt->fetchAll());
+
         return $formatted;
     }
 
