@@ -1,0 +1,140 @@
+<?php
+declare(strict_types=1);
+
+namespace App;
+
+use App\Audit\AuditLogger;
+use App\Auth\AuthContext as Role;
+use App\Auth\AuthService;
+use App\Auth\Guard;
+use App\Auth\TokenService;
+use App\Config\Env;
+use App\Controllers\AuthController;
+use App\Controllers\BusinessController;
+use App\Controllers\HealthController;
+use App\Http\Cors;
+use App\Http\HttpException;
+use App\Http\Request;
+use App\Http\Response;
+use App\Http\Router;
+use App\Security\RateLimiter;
+use Closure;
+use PDO;
+use Throwable;
+
+/** Composition root: wires services, registers routes, and turns every outcome into a JSON envelope. */
+final class App
+{
+    private ?PDO $pdo = null;
+    private ?Router $router = null;
+    private ?Guard $guard = null;
+    private readonly Cors $cors;
+
+    /** @param Closure(): PDO $connect lazy so /health can report a DB outage instead of crashing */
+    public function __construct(private readonly Closure $connect, private readonly string $basePath)
+    {
+        $this->cors = Cors::fromCsv((string) Env::get('CORS_ALLOWED_ORIGINS', ''), (string) Env::get('CORS_ALLOWED_SUFFIXES', '.vercel.app,.aircon.atech.com'));
+    }
+
+    public function handle(Request $request): Response
+    {
+        $origin = $request->header('origin');
+        if ($request->method === 'OPTIONS') {
+            $response = Response::noContent();
+            foreach ($this->cors->headersFor($origin, true) as $k => $v) {
+                $response->withHeader($k, $v);
+            }
+            return $this->finalize($response, $request);
+        }
+        try {
+            $response = $this->router()->dispatch($request);
+        } catch (HttpException $e) {
+            $response = Response::error($e->status, $e->errorCode, $e->getMessage(), $e->details, $request->requestId);
+            if ($e->status === 429 && isset($e->details['retry_after'])) {
+                $response->withHeader('Retry-After', (string) $e->details['retry_after']);
+            }
+        } catch (Throwable $e) {
+            $this->logException($e, $request);
+            $response = Response::error(500, 'server_error', 'An unexpected error occurred.', [], $request->requestId);
+        }
+        foreach ($this->cors->headersFor($origin, false) as $k => $v) {
+            $response->withHeader($k, $v);
+        }
+        return $this->finalize($response, $request);
+    }
+
+    private function finalize(Response $response, Request $request): Response
+    {
+        $response->withHeader('X-Request-ID', $request->requestId)
+            ->withHeader('X-Content-Type-Options', 'nosniff')
+            ->withHeader('X-Frame-Options', 'DENY')
+            ->withHeader('Referrer-Policy', 'no-referrer')
+            ->withHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'")
+            ->withHeader('Cache-Control', 'no-store');
+        if (Env::get('APP_ENV', 'development') === 'production') {
+            $response->withHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+        }
+        return $response;
+    }
+
+    public function pdo(): PDO
+    {
+        return $this->pdo ??= ($this->connect)();
+    }
+
+    public function guard(): Guard
+    {
+        return $this->guard ??= new Guard($this->tokens(), $this->pdo());
+    }
+
+    private function tokens(): TokenService
+    {
+        return new TokenService($this->pdo(), (int) Env::get('TOKEN_TTL_HOURS', '720'));
+    }
+
+    public function router(): Router
+    {
+        if ($this->router !== null) {
+            return $this->router;
+        }
+        $r = new Router();
+        // Controllers are built lazily so routes that do not touch the DB never open a connection.
+        $lazy = fn (Closure $make, string $method): Closure => static fn (Request $req): Response => $make()->{$method}($req);
+        $authCtl = fn (): AuthController => new AuthController(
+            new AuthService($this->pdo(), $this->tokens(), new AuditLogger($this->pdo())),
+            $this->tokens(),
+            new RateLimiter($this->pdo()),
+            new AuditLogger($this->pdo()),
+        );
+        $auth = fn (Request $req) => $this->guard()->authenticate()($req);
+        $tenant = fn (Request $req) => $this->guard()->tenant()($req);
+        $roles = fn (array $list): Closure => fn (Request $req) => $this->guard()->roles($list)($req);
+        $version = trim((string) @file_get_contents($this->basePath . '/VERSION'));
+
+        $r->get('/v1/health', $lazy(fn () => new HealthController(fn () => $this->pdo(), $this->basePath . '/storage', $version), 'show'));
+        $r->post('/v1/auth/login', $lazy($authCtl, 'login'));
+        $r->get('/v1/auth/me', $lazy($authCtl, 'me'), [$auth]);
+        $r->post('/v1/auth/logout', $lazy($authCtl, 'logout'), [$auth]);
+        $r->post('/v1/auth/logout-all', $lazy($authCtl, 'logoutAll'), [$auth]);
+        $r->get('/v1/business', $lazy(fn () => new BusinessController($this->pdo()), 'current'), [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN, Role::STAFF]), $tenant]);
+
+        return $this->router = $r;
+    }
+
+    /** Structured error log line; request bodies and auth headers are never written (PII / secrets). */
+    private function logException(Throwable $e, Request $request): void
+    {
+        $line = json_encode([
+            'time' => date(DATE_ATOM),
+            'level' => 'error',
+            'request_id' => $request->requestId,
+            'method' => $request->method,
+            'path' => $request->path,
+            'user_id' => ($request->attributes['auth'] ?? null)?->userId,
+            'exception' => $e::class,
+            'message' => $e->getMessage(),
+            'at' => basename($e->getFile()) . ':' . $e->getLine(),
+        ], JSON_UNESCAPED_SLASHES);
+        @file_put_contents($this->basePath . '/storage/logs/app-' . date('Y-m-d') . '.log', $line . PHP_EOL, FILE_APPEND | LOCK_EX);
+    }
+}

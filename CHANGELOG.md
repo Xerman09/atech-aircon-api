@@ -2,6 +2,23 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.3.0] - 2026-11-30
+### Added
+- Phase 2: HTTP core (`Request`, `Response` envelope, `Router`, `HttpException`) and `App` composition root behind `public/index.php`.
+- Bearer token auth: `POST /v1/auth/login`, `GET /v1/auth/me`, `POST /v1/auth/logout`, `POST /v1/auth/logout-all`; SHA-256 hashed tokens with TTL and revocation.
+- Argon2id password hashing with rehash-on-login, password policy, 5-attempt / 15-minute account lockout, generic login errors.
+- RBAC + tenant scoping middleware (`Guard::authenticate/roles/tenant`); super admins target tenants via `X-Business-Id`; `GET /v1/business`.
+- CORS (exact origins + HTTPS suffix match), security headers, `X-Request-ID` correlation, structured error logging.
+- `GET /v1/health` (PHP, DB, storage).
+- Hash-chained `AuditLogger` with `verifyChain()`; login/logout events audited.
+- Migration 002 `rate_limits` + `RateLimiter` (login: 10 / 15 min per IP).
+- `Crypto` (AES-256-GCM, `APP_KEY`), `Input` whitelist validator, `Time` ISO 8601 helper.
+- `bin/create-super-admin.php`.
+- Tests: 42 passing (12 unit, 17 auth/RBAC end-to-end, 13 schema).
+
+### Changed
+- Test helpers: shared `freshTestDb()` / `dropTestDb()`; schema tests cover migrations 001-002.
+
 ## [0.2.0] - 2026-11-30
 ### Added
 - Phase 1: multi-tenant core schema migration `001_up.sql` / `001_down.sql` (12 tables: businesses, users, user_tokens, inquiries, customers, customer_units, service_logs, invoices, invoice_items, payments, expenses, audit_logs).
