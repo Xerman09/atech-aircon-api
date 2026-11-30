@@ -225,7 +225,7 @@ final class BusinessController
         $name = $request->params['name'] ?? '';
         $ext = strtolower($request->params['ext'] ?? '');
 
-        if (preg_match('/^[1-9]\d{0,18}$/', $bizRaw) !== 1 || preg_match('/^[a-z0-9_-]{3,64}$/', $name) !== 1) {
+        if (preg_match('/^[1-9]\d{0,18}$/', $bizRaw) !== 1 || preg_match('/^logo-[a-f0-9]{12,40}$/', $name) !== 1) {
             throw HttpException::notFound('File not found.');
         }
 

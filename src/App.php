@@ -214,6 +214,7 @@ final class App
         $r->post('/v1/expenses', $lazy($expenses, 'store'), $tenantAccess);
         $r->patch('/v1/expenses/{id}', $lazy($expenses, 'update'), $tenantAccess);
         $r->delete('/v1/expenses/{id}', $lazy($expenses, 'destroy'), $tenantAdminOnly);
+        $r->get('/v1/expenses/{id}/receipt', $lazy($expenses, 'serveReceipt'), $tenantAccess);
         $r->post('/v1/expenses/{id}/receipt', $lazy($expenses, 'uploadReceipt'), $tenantAccess);
 
         $dashboard = fn (): DashboardController => new DashboardController($this->pdo());

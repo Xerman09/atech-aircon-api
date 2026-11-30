@@ -82,7 +82,7 @@ return [
         assertSame(2, $auditCount);
     },
 
-    'validates supplier receipt magic bytes, uploads valid PNG, and serves it cleanly' => static function () use ($call, $staffAAuth, &$createdId, &$tmpFiles): void {
+    'validates supplier receipt magic bytes, uploads valid PNG, and serves it cleanly' => static function () use ($call, $staffAAuth, $adminBAuth, &$createdId, &$tmpFiles, $bizA): void {
         // Reject fake text file disguised as PNG
         $badTmp = tempnam(sys_get_temp_dir(), 'bad_rcpt_');
         file_put_contents($badTmp, 'not a real image');
@@ -103,12 +103,19 @@ return [
         ]);
         assertSame(200, $okRes->status);
         $receiptPath = (string) $okRes->body['data']['receipt_path'];
-        assertTrue(str_starts_with($receiptPath, '/v1/public/uploads/'), 'receipt_path starts with public uploads route');
+        assertSame("/v1/expenses/{$createdId}/receipt", $receiptPath);
         assertSame('image/png', $okRes->body['data']['receipt_mime']);
 
-        $serve = $call('GET', $receiptPath);
+        // Unauthenticated and cross-tenant requests are rejected; public uploads rejects receipt-* files
+        assertSame(401, $call('GET', $receiptPath)->status);
+        assertSame(404, $call('GET', $receiptPath, null, $adminBAuth)->status);
+        assertSame(404, $call('GET', "/v1/public/uploads/{$bizA}/receipt-1-0000000000000000.png")->status);
+
+        // Authenticated tenant user downloads receipt with private, no-store cache header
+        $serve = $call('GET', $receiptPath, null, $staffAAuth);
         assertSame(200, $serve->status);
         assertSame('image/png', $serve->headers['Content-Type'] ?? '');
+        assertSame('private, no-store', $serve->headers['Cache-Control'] ?? '');
     },
 
     'updates expense, blocks cross-tenant access, and enforces admin-only soft delete' => static function () use ($call, $adminAAuth, $staffAAuth, $adminBAuth, &$createdId): void {
