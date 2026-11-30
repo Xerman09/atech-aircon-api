@@ -12,6 +12,7 @@ use App\Config\Env;
 use App\Controllers\AuthController;
 use App\Controllers\BusinessController;
 use App\Controllers\CustomerController;
+use App\Controllers\CustomerUnitController;
 use App\Controllers\DirectoryController;
 use App\Controllers\HealthController;
 use App\Controllers\InquiryController;
@@ -175,6 +176,13 @@ final class App
         $r->post('/v1/customers', $lazy($customers, 'store'), $tenantAccess);
         $r->patch('/v1/customers/{id}', $lazy($customers, 'update'), $tenantAccess);
         $r->delete('/v1/customers/{id}', $lazy($customers, 'destroy'), $tenantAdminOnly);
+
+        $units = fn (): CustomerUnitController => new CustomerUnitController($this->pdo(), new AuditLogger($this->pdo()));
+        $r->get('/v1/customers/{customer_id}/units', $lazy($units, 'index'), $tenantAccess);
+        $r->post('/v1/customers/{customer_id}/units', $lazy($units, 'store'), $tenantAccess);
+        $r->get('/v1/units/{id}', $lazy($units, 'show'), $tenantAccess);
+        $r->patch('/v1/units/{id}', $lazy($units, 'update'), $tenantAccess);
+        $r->delete('/v1/units/{id}', $lazy($units, 'destroy'), $tenantAdminOnly);
 
         $superAdmin = fn (): SuperAdminController => new SuperAdminController($this->pdo(), new AuditLogger($this->pdo()));
         $superOnly = [$auth, $roles([Role::SUPER_ADMIN])];
