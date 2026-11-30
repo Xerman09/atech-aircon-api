@@ -77,13 +77,13 @@ final class ServiceLogController
         $plus30 = (new DateTimeImmutable('+30 days', new DateTimeZone('Asia/Manila')))->format('Y-m-d');
 
         if ($pmsDue === 'overdue') {
-            $where[] = 's.next_pms_due_date IS NOT NULL AND s.next_pms_due_date < :today';
+            $where[] = "s.status != 'cancelled' AND s.next_pms_due_date IS NOT NULL AND s.next_pms_due_date < :today";
             $params['today'] = $today;
         } elseif ($pmsDue === 'due_30d') {
-            $where[] = 's.next_pms_due_date IS NOT NULL AND s.next_pms_due_date <= :plus30';
+            $where[] = "s.status != 'cancelled' AND s.next_pms_due_date IS NOT NULL AND s.next_pms_due_date <= :plus30";
             $params['plus30'] = $plus30;
         } elseif ($pmsDue === 'upcoming') {
-            $where[] = 's.next_pms_due_date IS NOT NULL AND s.next_pms_due_date >= :today';
+            $where[] = "s.status != 'cancelled' AND s.next_pms_due_date IS NOT NULL AND s.next_pms_due_date >= :today";
             $params['today'] = $today;
         }
 

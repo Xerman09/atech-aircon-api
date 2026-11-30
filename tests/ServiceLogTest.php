@@ -91,7 +91,7 @@ return [
         assertSame(1, $auditCount);
     },
 
-    'automated PMS due filter returns overdue and due-soon logs sorted by next_pms_due_date' => static function () use ($call, $staffAAuth, $unitA1, $unitA2, $today, $dueSoonDate, $farFutureDate): void {
+    'automated PMS due filter returns overdue and due-soon logs sorted by next_pms_due_date' => static function () use ($call, $staffAAuth, $custA, $unitA1, $unitA2, $today, $overdueDate, $dueSoonDate, $farFutureDate): void {
         // Log a due-soon service on unitA2 and a far-future PMS
         assertSame(201, $call('POST', "/v1/units/{$unitA2}/service-logs", [
             'service_date' => $today,
@@ -107,7 +107,16 @@ return [
             'next_pms_due_date' => $farFutureDate,
         ], $staffAAuth)->status);
 
-        // Overdue filter returns only the 1 overdue log
+        // Cancelled job with overdue PMS date must be excluded from PMS due filters
+        assertSame(201, $call('POST', "/v1/units/{$unitA1}/service-logs", [
+            'service_date' => $today,
+            'service_type' => 'pms',
+            'technician_name' => 'Jun Tech',
+            'status' => 'cancelled',
+            'next_pms_due_date' => $overdueDate,
+        ], $staffAAuth)->status);
+
+        // Overdue filter returns only the 1 non-cancelled overdue log
         $overdue = $call('GET', '/v1/service-logs', null, $staffAAuth, ['pms_due' => 'overdue']);
         assertSame(200, $overdue->status);
         assertSame(1, count($overdue->body['data']));
@@ -119,6 +128,11 @@ return [
         assertSame(2, count($due30->body['data']));
         assertSame('overdue', $due30->body['data'][0]['pms_due_state']);
         assertSame('due_soon', $due30->body['data'][1]['pms_due_state']);
+
+        // Cancelled log must not inflate unit service_count (2 non-cancelled logs on unitA1)
+        $units = $call('GET', "/v1/customers/{$custA}/units", null, $staffAAuth);
+        $u1 = array_values(array_filter($units->body['data'], static fn (array $u): bool => $u['id'] === $unitA1))[0];
+        assertSame(2, $u1['service_count']);
     },
 
     'validates fields, blocks cross-tenant access, and enforces admin-only soft delete' => static function () use ($call, $adminAAuth, $staffAAuth, $adminBAuth, $unitA1, $unitB, $pdo): void {

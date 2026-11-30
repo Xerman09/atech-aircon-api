@@ -75,7 +75,7 @@ final class CustomerUnitController
                         MAX(service_date) AS last_service_date,
                         MAX(next_pms_due_date) AS next_pms_due_date
                  FROM service_logs
-                 WHERE is_deleted = 0
+                 WHERE is_deleted = 0 AND status != 'cancelled'
                  GROUP BY business_id, customer_unit_id
              ) s_stats ON s_stats.business_id = u.business_id AND s_stats.customer_unit_id = u.id
              WHERE {$whereSql}
