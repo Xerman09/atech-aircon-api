@@ -1,0 +1,171 @@
+<?php
+declare(strict_types=1);
+
+// Business registration & slug availability (POST /v1/public/register, GET /v1/public/slugs/{slug}).
+use App\App;
+use App\Audit\AuditLogger;
+use App\Http\Request;
+use App\Http\Response;
+use App\Registration\SlugPolicy;
+use App\Security\BotVerifier;
+
+// Pin the production default regardless of a developer's local .env (real env vars win over .env).
+putenv('RATE_LIMIT_REGISTER_PER_HOUR=5');
+
+$db = freshTestDb();
+$pdo = $db['pdo'];
+$db['migrator']->up();
+
+/** Test double: accepts only the token "human". */
+$bot = new class implements BotVerifier {
+    public bool $on = true;
+
+    public function verify(?string $token, string $ip): bool
+    {
+        return !$this->on || $token === 'human';
+    }
+
+    public function enabled(): bool
+    {
+        return $this->on;
+    }
+};
+$app = new App(static fn () => $pdo, dirname(__DIR__), $bot);
+$pdo->exec("INSERT INTO businesses (slug, name, status) VALUES ('taken-co', 'Taken Co', 'active')");
+$pdo->exec("INSERT INTO businesses (slug, name, status, is_deleted) VALUES ('ghost-co', 'Ghost Co', 'closed', 1)");
+
+$ip = 0;
+$post = static function (array $body, ?string $fixedIp = null) use ($app, &$ip): Response {
+    return $app->handle(new Request('POST', '/v1/public/register', ['content-type' => 'application/json'], [], (string) json_encode($body), $fixedIp ?? '10.2.0.' . (++$ip % 250 + 1)));
+};
+$get = static fn (string $slug): Response => $app->handle(new Request('GET', '/v1/public/slugs/' . $slug, [], [], '', '10.3.0.1'));
+$valid = static fn (array $over = []): array => $over + [
+    'business_name' => 'Cool Breeze Aircon Services',
+    'slug' => 'cool-breeze',
+    'owner_name' => 'Maria Santos',
+    'email' => 'Maria@CoolBreeze.test',
+    'phone' => '0917 123 4567',
+    'password' => 'Aircon2026pass',
+    'city' => 'Marikina',
+    'barangay' => 'Malanday',
+    'plan' => 'starter',
+    'accept_terms' => true,
+    'bot_token' => 'human',
+];
+
+return [
+    'slug policy enforces format and reserved names' => function (): void {
+        assertSame(null, SlugPolicy::formatError('cool-breeze-2'));
+        foreach (['ab', 'Cool', '-cool', 'cool-', 'cool--air', 'cool_air', str_repeat('a', 41), 'admin', 'www', 'super-admin', 'xn--abc'] as $bad) {
+            assertTrue(SlugPolicy::formatError($bad) !== null, "accepted {$bad}");
+        }
+        assertSame('cool-breeze-aircon-inc', SlugPolicy::suggest('Cool Breeze Aircon, Inc.'));
+        assertSame('pinas-aircon', SlugPolicy::suggest('  Piñas  Aircon!! '));
+    },
+    'slug check reports available, taken, reserved and soft-deleted' => function () use ($get): void {
+        assertSame(['slug' => 'fresh-air', 'available' => true, 'reason' => null], $get('fresh-air')->body['data']);
+        assertSame(false, $get('taken-co')->body['data']['available']);
+        assertSame(false, $get('ghost-co')->body['data']['available'], 'soft-deleted slug must stay reserved');
+        assertSame(false, $get('admin')->body['data']['available']);
+        assertSame(false, $get('Bad_Slug')->body['data']['available']);
+    },
+    'registers a pending business with its first admin' => function () use ($post, $valid, $pdo): void {
+        $res = $post($valid());
+        assertSame(201, $res->status);
+        $d = $res->body['data'];
+        assertSame('cool-breeze', $d['business']['slug']);
+        assertSame('pending', $d['business']['status']);
+        assertSame('/sites/cool-breeze/admin/login', $d['login_path']);
+        assertSame('maria@coolbreeze.test', $d['owner']['email'], 'email should be normalised');
+        $row = $pdo->query("SELECT b.status, b.subscription_plan, b.city, u.role, u.password_hash, u.terms_version, u.terms_accepted_at, u.created_by, u.id FROM businesses b JOIN users u ON u.business_id = b.id WHERE b.slug = 'cool-breeze'")->fetch();
+        assertSame('pending', $row['status']);
+        assertSame('starter', $row['subscription_plan']);
+        assertSame('business_admin', $row['role']);
+        assertTrue(str_starts_with((string) $row['password_hash'], '$argon2id$') || str_starts_with((string) $row['password_hash'], '$2y$'), 'password not hashed');
+        assertSame('2026-11-30', $row['terms_version']);
+        assertTrue($row['terms_accepted_at'] !== null, 'consent time not recorded');
+        assertSame($row['id'], $row['created_by']);
+    },
+    'new owner can sign in to the pending workspace' => function () use ($app): void {
+        $res = $app->handle(new Request('POST', '/v1/auth/login', [], [], (string) json_encode(['email' => 'maria@coolbreeze.test', 'password' => 'Aircon2026pass', 'business_slug' => 'cool-breeze']), '10.4.0.1'));
+        assertSame(200, $res->status);
+        assertSame('business_admin', $res->body['data']['user']['role']);
+        assertSame('pending', $res->body['data']['user']['business']['status']);
+    },
+    'pending businesses stay out of the public directory' => function () use ($app): void {
+        $res = $app->handle(new Request('GET', '/v1/public/providers', [], ['q' => 'Cool Breeze'], '', '10.5.0.1'));
+        assertSame(0, $res->body['meta']['total']);
+    },
+    'rejects a taken slug with 409 and a field error' => function () use ($post, $valid): void {
+        $res = $post($valid(['slug' => 'taken-co', 'email' => 'other@x.test']));
+        assertSame(409, $res->status);
+        assertSame('slug_taken', $res->body['error']['code']);
+        assertTrue(isset($res->body['error']['details']['fields']['slug']), 'missing slug field error');
+    },
+    'validates every field and reports all errors at once' => function () use ($post): void {
+        $res = $post(['business_name' => 'X', 'slug' => 'Bad Slug', 'email' => 'nope', 'phone' => '12', 'password' => 'short', 'plan' => 'platinum', 'accept_terms' => 'yes']);
+        assertSame(422, $res->status);
+        $fields = array_keys($res->body['error']['details']['fields']);
+        sort($fields);
+        assertSame(['accept_terms', 'business_name', 'city', 'email', 'owner_name', 'password', 'phone', 'plan', 'slug'], $fields);
+    },
+    'consent must be an explicit true' => function () use ($post, $valid): void {
+        foreach ([false, 'true', 1, null] as $v) {
+            $res = $post($valid(['slug' => 'consent-test', 'accept_terms' => $v]));
+            assertSame(422, $res->status, 'accepted ' . var_export($v, true));
+        }
+    },
+    'ignores client attempts to set status, role or business id' => function () use ($post, $valid, $pdo): void {
+        $res = $post($valid(['slug' => 'sneaky-air', 'email' => 'sneaky@x.test', 'status' => 'active', 'role' => 'super_admin', 'business_id' => 1, 'subscription_status' => 'active']));
+        assertSame(201, $res->status);
+        $row = $pdo->query("SELECT b.status, b.subscription_status, u.role FROM businesses b JOIN users u ON u.business_id = b.id WHERE b.slug = 'sneaky-air'")->fetch();
+        assertSame(['status' => 'pending', 'subscription_status' => 'trialing', 'role' => 'business_admin'], $row);
+    },
+    'rejects requests that fail the bot check' => function () use ($post, $valid, $pdo): void {
+        $res = $post($valid(['slug' => 'robot-air', 'bot_token' => 'robot']));
+        assertSame(400, $res->status);
+        assertSame('bot_check_failed', $res->body['error']['code']);
+        assertSame(0, (int) $pdo->query("SELECT COUNT(*) FROM businesses WHERE slug = 'robot-air'")->fetchColumn());
+    },
+    'registration is rate limited to 5 per hour per IP' => function () use ($post): void {
+        $statuses = [];
+        for ($i = 0; $i < 6; $i++) {
+            $statuses[] = $post(['business_name' => 'X'], '203.0.113.50')->status;
+        }
+        assertSame([422, 422, 422, 422, 422, 429], $statuses);
+    },
+    'registration is audited and the chain stays valid' => function () use ($pdo): void {
+        $count = (int) $pdo->query("SELECT COUNT(*) FROM audit_logs WHERE action = 'business.registered'")->fetchColumn();
+        assertSame(2, $count);
+        assertSame(null, (new AuditLogger($pdo))->verifyChain());
+    },
+    'production refuses registration without a bot secret' => function () use ($pdo, $valid): void {
+        putenv('APP_ENV=production');
+        $off = new class implements BotVerifier {
+            public function verify(?string $token, string $ip): bool
+            {
+                return true;
+            }
+
+            public function enabled(): bool
+            {
+                return false;
+            }
+        };
+        try {
+            $res = (new App(static fn () => $pdo, dirname(__DIR__), $off))->handle(new Request('POST', '/v1/public/register', [], [], (string) json_encode($valid(['slug' => 'prod-air'])), '10.6.0.1'));
+        } finally {
+            putenv('APP_ENV');
+        }
+        assertSame(503, $res->status);
+    },
+    'migration 003 rolls back cleanly' => function () use ($db): void {
+        assertSame(['003'], $db['migrator']->down(1));
+        $cols = $db['pdo']->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME LIKE 'terms_%'")->fetchColumn();
+        assertSame(0, (int) $cols);
+        assertSame(['003'], $db['migrator']->up());
+    },
+    'cleanup test database' => function () use ($db): void {
+        dropTestDb($db);
+    },
+];

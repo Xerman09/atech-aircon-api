@@ -76,6 +76,58 @@ final class Input
         return $value;
     }
 
+    /** Requires the field to be boolean true (e.g. an unticked-by-default consent checkbox). */
+    public function accepted(string $field, string $message = 'You must accept to continue.'): bool
+    {
+        if (($this->data[$field] ?? null) !== true) {
+            $this->errors[$field] = $message;
+            return false;
+        }
+        return true;
+    }
+
+    /** @param list<string> $allowed */
+    public function oneOf(string $field, array $allowed, ?string $default = null): ?string
+    {
+        $value = $this->data[$field] ?? null;
+        if ($value === null || $value === '') {
+            if ($default === null) {
+                $this->errors[$field] = 'This field is required.';
+            }
+            return $default;
+        }
+        if (!is_string($value) || !in_array($value, $allowed, true)) {
+            $this->errors[$field] = 'Choose one of: ' . implode(', ', $allowed) . '.';
+            return null;
+        }
+        return $value;
+    }
+
+    /** Philippine-friendly phone: digits with optional +, spaces, hyphens or parentheses; 7 to 15 digits. */
+    public function phone(string $field, bool $required = true): ?string
+    {
+        $value = $this->string($field, $required, 30);
+        if ($value === null) {
+            return null;
+        }
+        $digits = preg_replace('/\D/', '', $value) ?? '';
+        if (preg_match('/^\+?[\d\s()-]+$/', $value) !== 1 || strlen($digits) < 7 || strlen($digits) > 15) {
+            $this->errors[$field] = 'Enter a valid phone number, for example 0917 123 4567.';
+            return null;
+        }
+        return $value;
+    }
+
+    public function addError(string $field, string $message): void
+    {
+        $this->errors[$field] = $message;
+    }
+
+    public function hasError(string $field): bool
+    {
+        return isset($this->errors[$field]);
+    }
+
     public function validate(): void
     {
         if ($this->errors !== []) {

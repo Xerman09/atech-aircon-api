@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.5.0] - 2026-11-30
+### Added
+- Phase 4: `POST /v1/public/register` (business + first business admin in one transaction, pending status, audit logged) and `GET /v1/public/slugs/{slug}`.
+- Migration 003: `users.terms_version`, `terms_accepted_at`, `terms_accepted_ip`.
+- `SlugPolicy` (format, reserved names, accent-safe suggestions), `BotVerifier` + Cloudflare `TurnstileVerifier`.
+- `Input` rules: `accepted`, `oneOf`, `phone`, `addError`.
+- Config: `TURNSTILE_SECRET_KEY`, `RATE_LIMIT_REGISTER_PER_HOUR`.
+- 15 registration tests (67 total).
+
 ## [0.4.0] - 2026-11-30
 ### Added
 - Public provider directory: `GET /v1/public/providers` (name/city/barangay filters incl. coverage areas, LIKE and JSON_SEARCH wildcards escaped, paginated, public fields only, rate limited) and `GET /v1/public/providers/locations`.

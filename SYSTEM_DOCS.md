@@ -1,6 +1,6 @@
 # ATech Aircon — API System Documentation
 
-**Version:** 0.4.0
+**Version:** 0.5.0
 
 ## Overview
 Vanilla PHP 8.4+ (`strict_types=1`) + MySQL/MariaDB REST API for the ATech Aircon Multi-Tenant Sales & Servicing SaaS Platform. Production: Hostinger, `https://api.aircon.dm3system.com/v1`.
@@ -37,6 +37,8 @@ All responses use `{ success, data, meta, error }`; errors are `{ code, message,
 | POST | `/v1/auth/logout-all` | bearer | Revokes all of the user's tokens |
 | GET | `/v1/business` | bearer + tenant | Current tenant profile |
 | GET | `/v1/public/providers` | public | Directory of active businesses. Query: `q` (name), `city`, `barangay` (address or `settings.coverage_areas`), `page`, `per_page` (max 50). Meta: `page, per_page, total, total_pages`. 120 req/min per IP. |
+| GET | `/v1/public/slugs/{slug}` | public | `{ slug, available, reason }` for the registration form. 60 req/min per IP. |
+| POST | `/v1/public/register` | public | Creates a `pending` business and its first `business_admin` (one transaction). Body: `business_name, slug, owner_name, email, phone, password, city, barangay?, plan?, accept_terms: true, bot_token`. Returns 201 with `login_path`. 409 `slug_taken`, 422 field errors, 400 `bot_check_failed`, 429, 503 in production without a Turnstile secret. Limit `RATE_LIMIT_REGISTER_PER_HOUR` (default 5) per IP. |
 | GET | `/v1/public/providers/locations` | public | Cities with barangays (from addresses + coverage areas of active tenants) for searchable filters |
 
 ### Authentication
@@ -57,6 +59,13 @@ All responses use `{ success, data, meta, error }`; errors are `{ code, message,
 - Unhandled exceptions return a generic 500 and are logged as JSON lines to `storage/logs/app-YYYY-MM-DD.log` with the request ID (no bodies or auth headers).
 - Audit log actions: `auth.login.success|failed|blocked`, `auth.logout`, `auth.logout_all`, `user.super_admin.created`; `AuditLogger::verifyChain()` detects edits.
 - `Security\Crypto` encrypts sensitive fields at rest (AES-256-GCM, `APP_KEY`).
+
+## Registration (Phase 4)
+- `Registration\SlugPolicy`: 3–40 chars, lowercase letters/digits/single hyphens, reserved names blocked (`www`, `api`, `admin`, `super-admin`, `sites`, ...). Soft-deleted businesses keep their slug.
+- `Registration\RegistrationService`: inserts business (`status = pending`, `subscription_status = trialing`) + owner, sets `created_by`, records `terms_version`, `terms_accepted_at`, `terms_accepted_ip` (migration 003), writes `business.registered` to the audit log. A slug race on the unique index returns 409.
+- Only whitelisted fields are read; `status`, `role`, `business_id` in the body are ignored.
+- Pending businesses can sign in (Phase 2 rules) but are hidden from the directory until approved (Phase 6).
+- Bot protection: `Security\TurnstileVerifier` (`TURNSTILE_SECRET_KEY`). Skipped when the secret is empty outside production; required in production.
 
 ## Dev data
 `database/seeds/dev_directory.sql` inserts FICTIONAL tenants for local directory work (never run outside development).

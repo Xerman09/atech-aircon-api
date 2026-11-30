@@ -13,6 +13,10 @@ use App\Controllers\AuthController;
 use App\Controllers\BusinessController;
 use App\Controllers\DirectoryController;
 use App\Controllers\HealthController;
+use App\Controllers\RegistrationController;
+use App\Registration\RegistrationService;
+use App\Security\BotVerifier;
+use App\Security\TurnstileVerifier;
 use App\Http\Cors;
 use App\Http\HttpException;
 use App\Http\Request;
@@ -32,8 +36,9 @@ final class App
     private readonly Cors $cors;
 
     /** @param Closure(): PDO $connect lazy so /health can report a DB outage instead of crashing */
-    public function __construct(private readonly Closure $connect, private readonly string $basePath)
+    public function __construct(private readonly Closure $connect, private readonly string $basePath, private ?BotVerifier $bot = null)
     {
+        $this->bot ??= new TurnstileVerifier((string) Env::get('TURNSTILE_SECRET_KEY', ''));
         $this->cors = Cors::fromCsv((string) Env::get('CORS_ALLOWED_ORIGINS', ''), (string) Env::get('CORS_ALLOWED_SUFFIXES', '.vercel.app,.aircon.atech.com'));
     }
 
@@ -120,7 +125,16 @@ final class App
         $directory = fn (): DirectoryController => new DirectoryController($this->pdo(), new RateLimiter($this->pdo()));
         $r->get('/v1/public/providers', $lazy($directory, 'index'));
         $r->get('/v1/public/providers/locations', $lazy($directory, 'locations'));
-        $r->get('/v1/business',$lazy(fn () => new BusinessController($this->pdo()), 'current'), [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN, Role::STAFF]), $tenant]);
+        $registration = fn (): RegistrationController => new RegistrationController(
+            new RegistrationService($this->pdo(), new AuditLogger($this->pdo())),
+            new RateLimiter($this->pdo()),
+            $this->bot,
+            Env::get('APP_ENV', 'development') === 'production',
+            max(1, (int) Env::get('RATE_LIMIT_REGISTER_PER_HOUR', '5')),
+        );
+        $r->get('/v1/public/slugs/{slug}', $lazy($registration, 'checkSlug'));
+        $r->post('/v1/public/register', $lazy($registration, 'register'));
+        $r->get('/v1/business', $lazy(fn () => new BusinessController($this->pdo()), 'current'), [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN, Role::STAFF]), $tenant]);
 
         return $this->router = $r;
     }
