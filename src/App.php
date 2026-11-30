@@ -50,7 +50,10 @@ final class App
     public function __construct(private readonly Closure $connect, private readonly string $basePath, private ?BotVerifier $bot = null)
     {
         $this->bot ??= new TurnstileVerifier((string) Env::get('TURNSTILE_SECRET_KEY', ''));
-        $this->cors = Cors::fromCsv((string) Env::get('CORS_ALLOWED_ORIGINS', ''), (string) Env::get('CORS_ALLOWED_SUFFIXES', '.vercel.app,.aircon.atech.com'));
+        $this->cors = Cors::fromCsv(
+            (string) Env::get('CORS_ALLOWED_ORIGINS', 'https://aircon-atech.vercel.app,https://aircon-atech-app.vercel.app,https://aircon.atech.com'),
+            (string) Env::get('CORS_ALLOWED_SUFFIXES', '.aircon.atech.com'),
+        );
     }
 
     public function handle(Request $request): Response
