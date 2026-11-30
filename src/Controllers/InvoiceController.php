@@ -41,6 +41,7 @@ final class InvoiceController
         $businessId = Guard::businessId($request);
         $q = self::filter($request->query['q'] ?? null, 100);
         $status = self::enumFilter($request->query['status'] ?? null, self::STATUSES, 'status');
+        $payable = ($request->query['payable'] ?? null) === '1' || ($request->query['payable'] ?? null) === 'true';
         $docType = self::enumFilter($request->query['document_type'] ?? null, self::DOCUMENT_TYPES, 'document_type');
         $customerId = isset($request->query['customer_id']) && $request->query['customer_id'] !== ''
             ? self::positiveInt((string) $request->query['customer_id'], 'customer_id', 999_999_999)
@@ -61,6 +62,9 @@ final class InvoiceController
         if ($status !== null) {
             $where[] = 'i.status = :status';
             $params['status'] = $status;
+        }
+        if ($payable) {
+            $where[] = "i.status IN ('issued', 'partially_paid') AND i.balance_due > 0";
         }
         if ($docType !== null) {
             $where[] = 'i.document_type = :document_type';
