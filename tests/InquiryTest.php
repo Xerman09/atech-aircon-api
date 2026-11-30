@@ -92,6 +92,24 @@ return [
         assertSame(404, $call('POST', '/v1/public/businesses/no-such-slug/inquiries', $payload)->status);
     },
 
+    'production refuses public inquiries when bot verifier is unconfigured' => static function () use ($pdo): void {
+        $prevEnv = getenv('APP_ENV');
+        putenv('APP_ENV=production');
+        try {
+            $prodApp = new App(static fn () => $pdo, dirname(__DIR__), new \App\Security\TurnstileVerifier(''));
+            $raw = (string) json_encode([
+                'full_name' => 'Maria Clara',
+                'phone' => '09171234567',
+                'consent_given' => true,
+            ]);
+            $req = new Request('POST', '/v1/public/businesses/breeze-ph/inquiries', [], [], $raw, '203.177.10.99', Request::cleanRequestId(null));
+            $res = $prodApp->handle($req);
+            assertSame(503, $res->status);
+        } finally {
+            putenv($prevEnv === false ? 'APP_ENV' : "APP_ENV={$prevEnv}");
+        }
+    },
+
     'cleanup inquiry test db' => static function () use ($db): void {
         dropTestDb($db);
     },

@@ -148,6 +148,7 @@ final class App
             new AuditLogger($this->pdo()),
             new RateLimiter($this->pdo()),
             $this->bot,
+            Env::get('APP_ENV', 'development') === 'production',
             max(1, (int) Env::get('RATE_LIMIT_INQUIRY_PER_HOUR', '20')),
         );
         $r->post('/v1/public/businesses/{slug}/inquiries', $lazy($inquiryCtl, 'store'));
