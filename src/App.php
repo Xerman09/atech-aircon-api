@@ -13,6 +13,7 @@ use App\Controllers\AuthController;
 use App\Controllers\BusinessController;
 use App\Controllers\CustomerController;
 use App\Controllers\CustomerUnitController;
+use App\Controllers\DashboardController;
 use App\Controllers\DirectoryController;
 use App\Controllers\ExpenseController;
 use App\Controllers\HealthController;
@@ -213,6 +214,9 @@ final class App
         $r->patch('/v1/expenses/{id}', $lazy($expenses, 'update'), $tenantAccess);
         $r->delete('/v1/expenses/{id}', $lazy($expenses, 'destroy'), $tenantAdminOnly);
         $r->post('/v1/expenses/{id}/receipt', $lazy($expenses, 'uploadReceipt'), $tenantAccess);
+
+        $dashboard = fn (): DashboardController => new DashboardController($this->pdo());
+        $r->get('/v1/dashboard', $lazy($dashboard, 'show'), $tenantAccess);
 
         $superAdmin = fn (): SuperAdminController => new SuperAdminController($this->pdo(), new AuditLogger($this->pdo()));
         $superOnly = [$auth, $roles([Role::SUPER_ADMIN])];
