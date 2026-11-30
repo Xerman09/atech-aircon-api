@@ -1,6 +1,6 @@
 # ATech Aircon — API System Documentation
 
-**Version:** 0.3.0
+**Version:** 0.4.0
 
 ## Overview
 Vanilla PHP 8.4+ (`strict_types=1`) + MySQL/MariaDB REST API for the ATech Aircon Multi-Tenant Sales & Servicing SaaS Platform. Production: Hostinger, `https://api.aircon.dm3system.com/v1`.
@@ -36,6 +36,8 @@ All responses use `{ success, data, meta, error }`; errors are `{ code, message,
 | POST | `/v1/auth/logout` | bearer | Revokes the current token |
 | POST | `/v1/auth/logout-all` | bearer | Revokes all of the user's tokens |
 | GET | `/v1/business` | bearer + tenant | Current tenant profile |
+| GET | `/v1/public/providers` | public | Directory of active businesses. Query: `q` (name), `city`, `barangay` (address or `settings.coverage_areas`), `page`, `per_page` (max 50). Meta: `page, per_page, total, total_pages`. 120 req/min per IP. |
+| GET | `/v1/public/providers/locations` | public | Cities with barangays (from addresses + coverage areas of active tenants) for searchable filters |
 
 ### Authentication
 - Opaque 256-bit bearer tokens (`Authorization: Bearer <64 hex>`); only `SHA-256(token)` is stored in `user_tokens`. TTL `TOKEN_TTL_HOURS` (default 720). Tokens stop working on revoke, expiry, user deactivation/soft delete, or business suspension/closure.
@@ -55,6 +57,11 @@ All responses use `{ success, data, meta, error }`; errors are `{ code, message,
 - Unhandled exceptions return a generic 500 and are logged as JSON lines to `storage/logs/app-YYYY-MM-DD.log` with the request ID (no bodies or auth headers).
 - Audit log actions: `auth.login.success|failed|blocked`, `auth.logout`, `auth.logout_all`, `user.super_admin.created`; `AuditLogger::verifyChain()` detects edits.
 - `Security\Crypto` encrypts sensitive fields at rest (AES-256-GCM, `APP_KEY`).
+
+## Dev data
+`database/seeds/dev_directory.sql` inserts FICTIONAL tenants for local directory work (never run outside development).
+
+`businesses.settings.coverage_areas` format: `[{ "city": "Pasig", "barangays": ["Kapitolyo"] }]`.
 
 ## Tests
 `php tests/run.php` — PHP CLI suite. Schema tests build and drop a throwaway `DB_TEST_NAME` database (must end in `_test`).

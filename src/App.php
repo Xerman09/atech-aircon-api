@@ -11,6 +11,7 @@ use App\Auth\TokenService;
 use App\Config\Env;
 use App\Controllers\AuthController;
 use App\Controllers\BusinessController;
+use App\Controllers\DirectoryController;
 use App\Controllers\HealthController;
 use App\Http\Cors;
 use App\Http\HttpException;
@@ -116,7 +117,10 @@ final class App
         $r->get('/v1/auth/me', $lazy($authCtl, 'me'), [$auth]);
         $r->post('/v1/auth/logout', $lazy($authCtl, 'logout'), [$auth]);
         $r->post('/v1/auth/logout-all', $lazy($authCtl, 'logoutAll'), [$auth]);
-        $r->get('/v1/business', $lazy(fn () => new BusinessController($this->pdo()), 'current'), [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN, Role::STAFF]), $tenant]);
+        $directory = fn (): DirectoryController => new DirectoryController($this->pdo(), new RateLimiter($this->pdo()));
+        $r->get('/v1/public/providers', $lazy($directory, 'index'));
+        $r->get('/v1/public/providers/locations', $lazy($directory, 'locations'));
+        $r->get('/v1/business',$lazy(fn () => new BusinessController($this->pdo()), 'current'), [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN, Role::STAFF]), $tenant]);
 
         return $this->router = $r;
     }

@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.4.0] - 2026-11-30
+### Added
+- Public provider directory: `GET /v1/public/providers` (name/city/barangay filters incl. coverage areas, LIKE and JSON_SEARCH wildcards escaped, paginated, public fields only, rate limited) and `GET /v1/public/providers/locations`.
+- Fictional dev seed `database/seeds/dev_directory.sql`.
+- 10 directory tests (52 total).
+
 ## [0.3.0] - 2026-11-30
 ### Added
 - Phase 2: HTTP core (`Request`, `Response` envelope, `Router`, `HttpException`) and `App` composition root behind `public/index.php`.

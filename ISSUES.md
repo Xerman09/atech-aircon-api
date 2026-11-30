@@ -10,3 +10,5 @@
 | 2026-11-30 | Open | Rate limiting keys on `REMOTE_ADDR`; behind Cloudflare or a proxy every client shares one IP. | Trust `CF-Connecting-IP` / `X-Forwarded-For` only from known proxy ranges once hosting is confirmed. |
 | 2026-11-30 | Open | Bot protection (Turnstile/reCAPTCHA) not yet on login. | Add with registration in Phase 4. |
 | 2026-11-30 | Open | `rate_limits` rows are never pruned. | Add a cron that removes windows older than 1 day (ephemeral table, not a core table). |
+| 2026-11-30 | Open | `/v1/public/providers/locations` scans up to 5000 active tenants per request. | Fine for launch; move coverage areas into an indexed `business_coverage_areas` table if tenant count grows. |
+| 2026-11-30 | Open | Directory city/barangay matching is exact (case-insensitive); no PSGC normalisation. | Consider PSGC codes for cities/barangays in Phase 7 customizer. |
