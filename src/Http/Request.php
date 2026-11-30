@@ -27,7 +27,23 @@ final class Request
     ) {
     }
 
-    public static function fromGlobals(): self
+    /**
+     * The tenant app calls this API from its server (BFF), so REMOTE_ADDR is the app server, not the visitor.
+     * The visitor IP in X-Client-IP is trusted only when X-BFF-Secret matches BFF_SHARED_SECRET.
+     *
+     * @param array<string, string> $headers lower-cased
+     */
+    public static function resolveIp(string $remoteAddr, array $headers, string $bffSecret): string
+    {
+        $sent = $headers['x-bff-secret'] ?? '';
+        $client = trim($headers['x-client-ip'] ?? '');
+        if ($bffSecret !== '' && strlen($bffSecret) >= 32 && $sent !== '' && hash_equals($bffSecret, $sent) && filter_var($client, FILTER_VALIDATE_IP) !== false) {
+            return $client;
+        }
+        return $remoteAddr;
+    }
+
+    public static function fromGlobals(string $bffSecret = ''): self
     {
         $headers = [];
         foreach ($_SERVER as $key => $value) {
@@ -44,7 +60,7 @@ final class Request
             $headers,
             $_GET,
             (string) file_get_contents('php://input'),
-            (string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'),
+            self::resolveIp((string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'), $headers, $bffSecret),
             self::cleanRequestId($headers['x-request-id'] ?? null),
         );
     }

@@ -68,6 +68,17 @@ return [
         assertThrows(HttpException::class, fn () => $req('POST', '/', [], '{bad')->json(), 'invalid json accepted');
         assertThrows(HttpException::class, fn () => $req('POST', '/', [], '[1,2]')->json(), 'array body accepted');
     },
+    'client IP from the BFF is trusted only with the shared secret' => function (): void {
+        $secret = str_repeat('s', 40);
+        $h = ['x-bff-secret' => $secret, 'x-client-ip' => '203.0.113.7'];
+        assertSame('203.0.113.7', Request::resolveIp('10.0.0.1', $h, $secret));
+        assertSame('2001:db8::1', Request::resolveIp('10.0.0.1', ['x-bff-secret' => $secret, 'x-client-ip' => '2001:db8::1'], $secret));
+        assertSame('10.0.0.1', Request::resolveIp('10.0.0.1', ['x-bff-secret' => 'wrong', 'x-client-ip' => '203.0.113.7'], $secret), 'wrong secret trusted');
+        assertSame('10.0.0.1', Request::resolveIp('10.0.0.1', ['x-client-ip' => '203.0.113.7'], $secret), 'missing secret trusted');
+        assertSame('10.0.0.1', Request::resolveIp('10.0.0.1', $h, ''), 'empty configured secret trusted');
+        assertSame('10.0.0.1', Request::resolveIp('10.0.0.1', ['x-bff-secret' => 'short', 'x-client-ip' => '203.0.113.7'], 'short'), 'weak secret trusted');
+        assertSame('10.0.0.1', Request::resolveIp('10.0.0.1', ['x-bff-secret' => $secret, 'x-client-ip' => 'not-an-ip'], $secret), 'invalid IP trusted');
+    },
     'request id is sanitized or generated' => function (): void {
         assertSame('abc12345-XYZ', Request::cleanRequestId('abc12345-XYZ'));
         assertSame(32, strlen(Request::cleanRequestId("bad id\n<script>")));
