@@ -127,6 +127,7 @@ final class App
             $this->tokens(),
             new RateLimiter($this->pdo()),
             new AuditLogger($this->pdo()),
+            max(1, (int) Env::get('RATE_LIMIT_LOGIN_PER_15MIN', (string) AuthController::LOGIN_MAX_PER_WINDOW)),
         );
         $auth = fn (Request $req) => $this->guard()->authenticate()($req);
         $tenant = fn (Request $req) => $this->guard()->tenant()($req);

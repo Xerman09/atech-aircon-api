@@ -23,13 +23,14 @@ final class AuthController
         private readonly TokenService $tokens,
         private readonly RateLimiter $limiter,
         private readonly AuditLogger $audit,
+        private readonly int $loginMaxPerWindow = self::LOGIN_MAX_PER_WINDOW,
     ) {
     }
 
     /** POST /v1/auth/login  { email, password, business_slug? } */
     public function login(Request $request): Response
     {
-        $this->limiter->hit('login:' . $request->ip, self::LOGIN_MAX_PER_WINDOW, self::LOGIN_WINDOW_SECONDS);
+        $this->limiter->hit('login:' . $request->ip, $this->loginMaxPerWindow, self::LOGIN_WINDOW_SECONDS);
         $in = new Input($request->json());
         $email = $in->email('email');
         $password = $in->password('password');
