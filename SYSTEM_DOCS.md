@@ -1,6 +1,6 @@
 # ATech Aircon — API System Documentation
 
-**Version:** 0.2.0
+**Version:** 0.3.0
 
 ## Overview
 Vanilla PHP 8.4+ (`strict_types=1`) + MySQL/MariaDB REST API for the ATech Aircon Multi-Tenant Sales & Servicing SaaS Platform. Production: Hostinger, `https://api.aircon.dm3system.com/v1`.
@@ -12,12 +12,49 @@ Vanilla PHP 8.4+ (`strict_types=1`) + MySQL/MariaDB REST API for the ATech Airco
 - `tests/` — PHP CLI test suite
 - `storage/logs/` — runtime logs (git-ignored)
 
-- `bin/` — CLI tools (`migrate.php`, `bootstrap.php` autoloader + `.env` loader)
+- `bin/` — CLI tools (`migrate.php`, `create-super-admin.php`, `bootstrap.php` autoloader + `.env` loader)
+- `src/App.php` — composition root: routes, CORS, security headers, error envelope
+- `src/Http/` — `Request`, `Response`, `Router`, `Cors`, `HttpException`
+- `src/Auth/` — `AuthService` (login/lockout), `TokenService`, `Guard` (auth / roles / tenant middleware), `PasswordHasher`, `AuthContext`
+- `src/Security/` — `RateLimiter`, `Crypto` (AES-256-GCM); `src/Audit/AuditLogger.php`; `src/Support/` — `Input`, `Time`
 
 ## Environment Setup
 1. Copy `.env.example` to `.env` and set DB credentials.
-2. Apply migrations: `php bin/migrate.php up` (also `down [steps]`, `status`). Creates `DB_NAME` if missing.
-3. Local dev server: `php -S localhost:8000 -t public`
+2. Set `APP_KEY` (see `.env.example`).
+3. Apply migrations: `php bin/migrate.php up` (also `down [steps]`, `status`). Creates `DB_NAME` if missing.
+4. Create the first super admin: `php bin/create-super-admin.php "Full Name" admin@example.com` (password read from STDIN; 10+ chars, letter + digit).
+5. Local dev server: `php -S localhost:8000 -t public public/index.php`
+
+## HTTP API (Phase 2)
+All responses use `{ success, data, meta, error }`; errors are `{ code, message, details? }` with `meta.request_id`. Timestamps are ISO 8601 with `+08:00`.
+
+| Method | Path | Auth | Notes |
+| :--- | :--- | :--- | :--- |
+| GET | `/v1/health` | public | PHP, DB, storage checks; 503 when degraded |
+| POST | `/v1/auth/login` | public | `{ email, password, business_slug? }`: tenant users send their slug, super admins omit it. Rate limit 10 / 15 min per IP. |
+| GET | `/v1/auth/me` | bearer | Trimmed profile with effective timezone and business |
+| POST | `/v1/auth/logout` | bearer | Revokes the current token |
+| POST | `/v1/auth/logout-all` | bearer | Revokes all of the user's tokens |
+| GET | `/v1/business` | bearer + tenant | Current tenant profile |
+
+### Authentication
+- Opaque 256-bit bearer tokens (`Authorization: Bearer <64 hex>`); only `SHA-256(token)` is stored in `user_tokens`. TTL `TOKEN_TTL_HOURS` (default 720). Tokens stop working on revoke, expiry, user deactivation/soft delete, or business suspension/closure.
+- Passwords: Argon2id (bcrypt fallback), re-hashed on login when parameters change.
+- Lockout: 5 consecutive failures lock the account for 15 minutes. All login failures return the same generic 401.
+
+### RBAC & tenant scoping (`Guard`)
+- `authenticate()` -> 401; `roles([...])` -> 403; `tenant()` sets the request's `business_id`.
+- `business_admin` / `staff`: `business_id` is always the user's own; client-supplied `business_id` or `X-Business-Id` is ignored.
+- `super_admin`: has no tenant; tenant endpoints require `X-Business-Id`.
+- Handlers read the scope via `Guard::businessId($request)` and must filter `WHERE business_id = :business_id AND is_deleted = 0`.
+- `Support\Input` reads only declared fields (mass-assignment protection) and returns all field errors as 422.
+
+### Security & observability
+- CORS: exact `CORS_ALLOWED_ORIGINS` plus HTTPS subdomains of `CORS_ALLOWED_SUFFIXES` (`.vercel.app`, `.aircon.atech.com`).
+- Headers on every response: `X-Request-ID` (client value kept if safe), `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Content-Security-Policy`, `Cache-Control: no-store`, HSTS when `APP_ENV=production`.
+- Unhandled exceptions return a generic 500 and are logged as JSON lines to `storage/logs/app-YYYY-MM-DD.log` with the request ID (no bodies or auth headers).
+- Audit log actions: `auth.login.success|failed|blocked`, `auth.logout`, `auth.logout_all`, `user.super_admin.created`; `AuditLogger::verifyChain()` detects edits.
+- `Security\Crypto` encrypts sensitive fields at rest (AES-256-GCM, `APP_KEY`).
 
 ## Tests
 `php tests/run.php` — PHP CLI suite. Schema tests build and drop a throwaway `DB_TEST_NAME` database (must end in `_test`).
@@ -38,6 +75,7 @@ Engine InnoDB, `utf8mb4_unicode_ci`, MySQL 8.0.16+ / MariaDB 10.4+. All `DATETIM
 | `invoice_items` | Lines: `unit_sale`, `service`, `parts`, `other` | `business_id` |
 | `payments` | Cash / GCash / bank transfer postings, OR number, `idempotency_key` | `business_id` |
 | `expenses` | `cogs_parts` / `fuel_field_ops` / `overhead`, receipt metadata (jpeg/png/webp, <= 5MB) | `business_id` |
+| `rate_limits` | Fixed-window counters (hashed keys), migration 002 | none |
 | `audit_logs` | Append-only, hash-chained (`prev_hash`, `row_hash`) event log, ms timestamps | `business_id` nullable |
 
 ### Integrity rules
