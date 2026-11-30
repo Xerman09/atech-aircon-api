@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.7.0] - 2026-11-30
+### Added
+- Phase 6 (API side): `SuperAdminController` with `super_admin`-only endpoints:
+  - `GET /v1/super-admin/metrics` (platform KPIs across businesses, subscriptions, plans, tenant users, and 30-day registrations).
+  - `GET /v1/super-admin/businesses` and `GET /v1/super-admin/businesses/{id}` (search, status/plan/subscription filters, pagination, eager owner & user count aggregation).
+  - `PATCH /v1/super-admin/businesses/{id}/status` (approve, suspend, close, or return to pending; revokes active business tokens immediately on suspend/close; writes `business.status.updated` audit log).
+  - `PATCH /v1/super-admin/businesses/{id}/subscription` (plan, status, and optional expiry update; writes `business.subscription.updated` audit log).
+- `Router::patch()` helper.
+- 7 super-admin integration tests in `tests/SuperAdminTest.php` (76 total).
+
 ## [0.6.0] - 2026-11-30
 ### Added
 - Phase 5 (API side): `GET /v1/public/businesses/{slug}` public storefront profile.

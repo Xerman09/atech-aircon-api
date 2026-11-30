@@ -14,6 +14,7 @@ use App\Controllers\BusinessController;
 use App\Controllers\DirectoryController;
 use App\Controllers\HealthController;
 use App\Controllers\RegistrationController;
+use App\Controllers\SuperAdminController;
 use App\Registration\RegistrationService;
 use App\Security\BotVerifier;
 use App\Security\TurnstileVerifier;
@@ -136,6 +137,14 @@ final class App
         $r->get('/v1/public/slugs/{slug}', $lazy($registration, 'checkSlug'));
         $r->post('/v1/public/register', $lazy($registration, 'register'));
         $r->get('/v1/business', $lazy(fn () => new BusinessController($this->pdo()), 'current'), [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN, Role::STAFF]), $tenant]);
+
+        $superAdmin = fn (): SuperAdminController => new SuperAdminController($this->pdo(), new AuditLogger($this->pdo()));
+        $superOnly = [$auth, $roles([Role::SUPER_ADMIN])];
+        $r->get('/v1/super-admin/metrics', $lazy($superAdmin, 'metrics'), $superOnly);
+        $r->get('/v1/super-admin/businesses', $lazy($superAdmin, 'businesses'), $superOnly);
+        $r->get('/v1/super-admin/businesses/{id}', $lazy($superAdmin, 'showBusiness'), $superOnly);
+        $r->patch('/v1/super-admin/businesses/{id}/status', $lazy($superAdmin, 'updateStatus'), $superOnly);
+        $r->patch('/v1/super-admin/businesses/{id}/subscription', $lazy($superAdmin, 'updateSubscription'), $superOnly);
 
         return $this->router = $r;
     }
