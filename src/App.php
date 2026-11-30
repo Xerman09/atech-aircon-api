@@ -16,6 +16,7 @@ use App\Controllers\CustomerUnitController;
 use App\Controllers\DirectoryController;
 use App\Controllers\HealthController;
 use App\Controllers\InquiryController;
+use App\Controllers\InvoiceController;
 use App\Controllers\PublicInquiryController;
 use App\Controllers\RegistrationController;
 use App\Controllers\ServiceLogController;
@@ -191,6 +192,12 @@ final class App
         $r->post('/v1/units/{unit_id}/service-logs', $lazy($services, 'store'), $tenantAccess);
         $r->patch('/v1/service-logs/{id}', $lazy($services, 'update'), $tenantAccess);
         $r->delete('/v1/service-logs/{id}', $lazy($services, 'destroy'), $tenantAdminOnly);
+
+        $invoices = fn (): InvoiceController => new InvoiceController($this->pdo(), new AuditLogger($this->pdo()));
+        $r->get('/v1/invoices', $lazy($invoices, 'index'), $tenantAccess);
+        $r->get('/v1/invoices/{id}', $lazy($invoices, 'show'), $tenantAccess);
+        $r->post('/v1/invoices', $lazy($invoices, 'store'), $tenantAccess);
+        $r->patch('/v1/invoices/{id}/status', $lazy($invoices, 'updateStatus'), $tenantAccess);
 
         $superAdmin = fn (): SuperAdminController => new SuperAdminController($this->pdo(), new AuditLogger($this->pdo()));
         $superOnly = [$auth, $roles([Role::SUPER_ADMIN])];

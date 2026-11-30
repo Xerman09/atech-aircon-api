@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.13.0] - 2026-11-30
+### Added
+- Phase 12 (API side): Sales & Invoicing (`InvoiceController`):
+  - `GET /v1/invoices` (paginated tenant job orders & invoices with customer join, search, `document_type`/`status`/`customer_id` filters, and `meta.summary` AR totals: `total_billed`, `total_paid`, `total_balance_due`, `open_invoices`).
+  - `GET /v1/invoices/{id}` (single job order / invoice detail with ordered `invoice_items`).
+  - `POST /v1/invoices` (transactional job order / invoice creator combining `unit_sale`, `service`, `parts`, and `other` items, auto-generating `INV-XXXX` / `JO-XXXX` document numbers, validating optional `customer_unit_id` / `service_log_id` links, computing `subtotal`, `discount_amount`, `tax_amount`, `total_amount`, and initial AR `balance_due`, and writing `invoice.created` audit log).
+  - `PATCH /v1/invoices/{id}/status` (issue a `draft` bill or void an unpaid bill with `business_admin` enforcement, zeroing `balance_due` on void and writing `invoice.status.updated` audit log).
+- 4 new integration tests in `tests/InvoiceTest.php` (101 total).
+
 ## [0.12.0] - 2026-11-30
 ### Added
 - Phase 11 (API side): Service History & Automated PMS Due Filter (`ServiceLogController`):
