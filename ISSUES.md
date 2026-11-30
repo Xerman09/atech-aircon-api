@@ -8,7 +8,11 @@
 | 2026-11-30 | Partial | `users.mfa_secret_encrypted` needs an app-level encryption key. | `APP_KEY` + `Security\Crypto` added in 0.3.0. TOTP enrolment/verification (required for admin roles) still pending; schedule with Phase 6 super admin portal. |
 | 2026-11-30 | Open | Super admin `X-Business-Id` tenant access is not yet written to `audit_logs` per request. | Add an audit hook when tenant CRUD endpoints land (Phase 6+). |
 | 2026-11-30 | Open | Rate limiting keys on `REMOTE_ADDR`; behind Cloudflare or a proxy every client shares one IP. | Trust `CF-Connecting-IP` / `X-Forwarded-For` only from known proxy ranges once hosting is confirmed. |
-| 2026-11-30 | Open | Bot protection (Turnstile/reCAPTCHA) not yet on login. | Add with registration in Phase 4. |
+| 2026-11-30 | Partial | Bot protection. | Turnstile now guards registration (0.5.0). Login is protected by rate limit + lockout; add Turnstile to login after repeated failures in Phase 6. |
 | 2026-11-30 | Open | `rate_limits` rows are never pruned. | Add a cron that removes windows older than 1 day (ephemeral table, not a core table). |
 | 2026-11-30 | Open | `/v1/public/providers/locations` scans up to 5000 active tenants per request. | Fine for launch; move coverage areas into an indexed `business_coverage_areas` table if tenant count grows. |
 | 2026-11-30 | Open | Directory city/barangay matching is exact (case-insensitive); no PSGC normalisation. | Consider PSGC codes for cities/barangays in Phase 7 customizer. |
+| 2026-11-30 | Fixed | Slug suggestion turned "Piñas" into `pi-nas` on Windows (iconv TRANSLIT). | Use `Normalizer` NFD + strip combining marks. |
+| 2026-11-30 | Note | Dev DB must be migrated after pulling (`php bin/migrate.php up`); E2E registration returned 500 until migration 003 was applied. | Consider a startup check in `/v1/health` that reports pending migrations. |
+| 2026-11-30 | Note | `php -S` serves one connection at a time. | Local E2E runs with one worker; production (Hostinger Apache/LiteSpeed) is unaffected. |
+| 2026-11-30 | Open | Turnstile keys not provisioned. | Create a Turnstile widget for the production domains; set `TURNSTILE_SECRET_KEY` (api) and `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (marketing-site). |
