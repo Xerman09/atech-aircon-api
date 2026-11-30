@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.18.0] - 2026-11-30
+### Added
+- Phase 17 (API side): Financial Reports — Sales, Expense & Net Income (`ReportController::financials`):
+  - `GET /v1/reports/financials` (`date_from`, `date_to`, `basis=accrual|cash`) returning Sales breakdown (AC Unit Sales vs. Servicing vs. Parts vs. Other), Expense breakdown by category (`cogs_parts`, `fuel_field_ops`, `overhead`), and Profit & Loss (`Gross Sales - Total Expenses = Net Income` with profit margin percentage and Cash vs. Accrual comparison totals).
+- 2 new integration tests in `tests/FinancialReportsTest.php` (115 total).
+
 ## [0.17.0] - 2026-11-30
 ### Added
 - Phase 16 (API side): Financial Report — Accounts Receivable Aging (`ReportController::arAging`):

@@ -221,6 +221,7 @@ final class App
 
         $reports = fn (): ReportController => new ReportController($this->pdo());
         $r->get('/v1/reports/ar-aging', $lazy($reports, 'arAging'), $tenantAccess);
+        $r->get('/v1/reports/financials', $lazy($reports, 'financials'), $tenantAccess);
 
         $superAdmin = fn (): SuperAdminController => new SuperAdminController($this->pdo(), new AuditLogger($this->pdo()));
         $superOnly = [$auth, $roles([Role::SUPER_ADMIN])];

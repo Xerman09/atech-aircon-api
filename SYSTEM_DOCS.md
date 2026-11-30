@@ -1,6 +1,6 @@
 # ATech Aircon — API System Documentation
 
-**Version:** 0.17.0
+**Version:** 0.18.0
 
 ## Overview
 Vanilla PHP 8.4+ (`strict_types=1`) + MySQL/MariaDB REST API for the ATech Aircon Multi-Tenant Sales & Servicing SaaS Platform. Production: Hostinger, `https://api.aircon.dm3system.com/v1`.
@@ -72,6 +72,7 @@ All responses use `{ success, data, meta, error }`; errors are `{ code, message,
 | POST | `/v1/expenses/{id}/receipt` | bearer + tenant | Upload supplier receipt image (`multipart/form-data` field `receipt`, magic-byte verified JPEG/PNG/WebP `<= 5MB`); audit logged |
 | GET | `/v1/dashboard` | bearer + tenant | Tenant command center aggregates: KPIs (`today_jobs_count`, `pending_inquiries_count`, `due_pms_count`, `total_customers`, `total_units`, `month_sales_billed`, `month_collections`, `month_expenses`, `outstanding_ar_balance`), `today_jobs`, `pending_inquiries`, `due_pms`, and `geotagged_customers` pins |
 | GET | `/v1/reports/ar-aging` | bearer + tenant | Date-filtered Accounts Receivable Aging report (`as_of`, `bracket=current|1_30|31_60|60_plus`, `q`) computing as-of unpaid balances grouped into `Current`, `1–30 days`, `31–60 days`, and `60+ days` overdue brackets |
+| GET | `/v1/reports/financials` | bearer + tenant | Date-filtered Sales (Unit Sales vs. Servicing vs. Parts), Expense (by category: COGS/Parts, Fuel/Field Ops, Overhead), and Profit & Loss (`Gross Sales - Total Expenses = Net Income`) with `basis=accrual|cash` toggle |
 | GET | `/v1/public/providers` | public | Directory of active businesses. Query: `q` (name), `city`, `barangay` (address or `settings.coverage_areas`), `page`, `per_page` (max 50). Meta: `page, per_page, total, total_pages`. 120 req/min per IP. |
 | GET | `/v1/public/slugs/{slug}` | public | `{ slug, available, reason }` for the registration form. 60 req/min per IP. |
 | POST | `/v1/public/register` | public | Creates a `pending` business and its first `business_admin` (one transaction). Body: `business_name, slug, owner_name, email, phone, password, city, barangay?, plan?, accept_terms: true, bot_token`. Returns 201 with `login_path`. 409 `slug_taken`, 422 field errors, 400 `bot_check_failed`, 429, 503 in production without a Turnstile secret. Limit `RATE_LIMIT_REGISTER_PER_HOUR` (default 5) per IP. |

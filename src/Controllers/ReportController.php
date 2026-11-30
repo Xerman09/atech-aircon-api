@@ -14,10 +14,12 @@ use PDO;
 /**
  * Financial Reports controller.
  * Phase 16: Accounts Receivable Aging Report (`GET /v1/reports/ar-aging`).
+ * Phase 17: Sales (Unit Sales vs. Servicing), Expense (by category), and Net Income P&L (`GET /v1/reports/financials`).
  */
 final class ReportController
 {
     public const AGING_BRACKETS = ['current', '1_30', '31_60', '60_plus'];
+    public const ACCOUNTING_BASES = ['accrual', 'cash'];
 
     public function __construct(private readonly PDO $pdo)
     {
@@ -144,6 +146,172 @@ final class ReportController
             'as_of' => $asOf,
             'brackets' => $brackets,
             'items' => $items,
+        ]);
+    }
+
+    /** GET /v1/reports/financials?date_from=YYYY-MM-DD&date_to=YYYY-MM-DD&basis=accrual|cash */
+    public function financials(Request $request): Response
+    {
+        $businessId = Guard::businessId($request);
+        $tz = new DateTimeZone('Asia/Manila');
+        $now = new DateTimeImmutable('now', $tz);
+        $defaultFrom = $now->format('Y-m-01');
+        $defaultTo = $now->format('Y-m-d');
+
+        $dateFrom = self::queryDate($request->query['date_from'] ?? null, 'date_from') ?? $defaultFrom;
+        $dateTo = self::queryDate($request->query['date_to'] ?? null, 'date_to') ?? $defaultTo;
+        if ($dateTo < $dateFrom) {
+            throw HttpException::validation(['date_to' => 'End date cannot be earlier than start date.']);
+        }
+        $basis = self::enumFilter($request->query['basis'] ?? null, self::ACCOUNTING_BASES, 'basis') ?? 'accrual';
+
+        // 1. Accrual Sales (issued/partially_paid/paid invoices in date range)
+        $accrualInvStmt = $this->pdo->prepare(
+            "SELECT COUNT(*) AS invoice_count,
+                    COALESCE(SUM(total_amount), 0) AS total_billed,
+                    COALESCE(SUM(tax_total), 0) AS tax_total
+             FROM invoices
+             WHERE business_id = :b AND is_deleted = 0
+               AND status IN ('issued', 'partially_paid', 'paid')
+               AND issue_date BETWEEN :from AND :to"
+        );
+        $accrualInvStmt->execute(['b' => $businessId, 'from' => $dateFrom, 'to' => $dateTo]);
+        $accrualInv = $accrualInvStmt->fetch() ?: [];
+        $accrualBilledTotal = round((float) ($accrualInv['total_billed'] ?? 0), 2);
+        $accrualInvoiceCount = (int) ($accrualInv['invoice_count'] ?? 0);
+
+        $accrualItemsStmt = $this->pdo->prepare(
+            "SELECT ii.item_type, COALESCE(SUM(ii.line_total), 0) AS amount
+             FROM invoice_items ii
+             INNER JOIN invoices i ON i.business_id = ii.business_id AND i.id = ii.invoice_id
+             WHERE ii.business_id = :b AND ii.is_deleted = 0 AND i.is_deleted = 0
+               AND i.status IN ('issued', 'partially_paid', 'paid')
+               AND i.issue_date BETWEEN :from AND :to
+             GROUP BY ii.item_type"
+        );
+        $accrualItemsStmt->execute(['b' => $businessId, 'from' => $dateFrom, 'to' => $dateTo]);
+        $accrualMix = ['unit_sale' => 0.0, 'service' => 0.0, 'parts' => 0.0, 'other' => 0.0];
+        foreach ($accrualItemsStmt->fetchAll() as $row) {
+            $type = (string) $row['item_type'];
+            if (array_key_exists($type, $accrualMix)) {
+                $accrualMix[$type] = round((float) $row['amount'], 2);
+            }
+        }
+
+        // 2. Cash Collections (posted payments in date range) + proportional item_type mix
+        $cashPayStmt = $this->pdo->prepare(
+            "SELECT p.invoice_id, SUM(p.amount) AS collected, COUNT(*) AS pay_count
+             FROM payments p
+             INNER JOIN invoices i ON i.business_id = p.business_id AND i.id = p.invoice_id
+             WHERE p.business_id = :b AND p.is_deleted = 0 AND i.is_deleted = 0
+               AND p.status = 'posted'
+               AND p.payment_date BETWEEN :from AND :to
+             GROUP BY p.invoice_id"
+        );
+        $cashPayStmt->execute(['b' => $businessId, 'from' => $dateFrom, 'to' => $dateTo]);
+        $cashRows = $cashPayStmt->fetchAll();
+
+        $cashCollectedTotal = 0.0;
+        $cashPaymentCount = 0;
+        $cashMix = ['unit_sale' => 0.0, 'service' => 0.0, 'parts' => 0.0, 'other' => 0.0];
+
+        if ($cashRows !== []) {
+            $invIds = array_map(static fn (array $r): int => (int) $r['invoice_id'], $cashRows);
+            $placeholders = implode(',', array_fill(0, count($invIds), '?'));
+            $mixStmt = $this->pdo->prepare(
+                "SELECT invoice_id, item_type, COALESCE(SUM(line_total), 0) AS amount
+                 FROM invoice_items
+                 WHERE business_id = ? AND is_deleted = 0 AND invoice_id IN ({$placeholders})
+                 GROUP BY invoice_id, item_type"
+            );
+            $mixStmt->execute(array_merge([$businessId], $invIds));
+            $perInvMix = [];
+            foreach ($mixStmt->fetchAll() as $m) {
+                $iid = (int) $m['invoice_id'];
+                $perInvMix[$iid][(string) $m['item_type']] = (float) $m['amount'];
+            }
+
+            foreach ($cashRows as $cr) {
+                $iid = (int) $cr['invoice_id'];
+                $collected = round((float) $cr['collected'], 2);
+                $cashCollectedTotal = round($cashCollectedTotal + $collected, 2);
+                $cashPaymentCount += (int) $cr['pay_count'];
+
+                $invMix = $perInvMix[$iid] ?? [];
+                $invSum = array_sum($invMix);
+                if ($invSum > 0) {
+                    foreach ($invMix as $t => $amt) {
+                        if (array_key_exists($t, $cashMix)) {
+                            $cashMix[$t] = round($cashMix[$t] + ($collected * ($amt / $invSum)), 2);
+                        }
+                    }
+                } else {
+                    $cashMix['other'] = round($cashMix['other'] + $collected, 2);
+                }
+            }
+        }
+
+        $grossSales = $basis === 'cash' ? $cashCollectedTotal : $accrualBilledTotal;
+        $salesMix = $basis === 'cash' ? $cashMix : $accrualMix;
+        $salesRecordCount = $basis === 'cash' ? $cashPaymentCount : $accrualInvoiceCount;
+
+        // 3. Expenses by Category in date range
+        $expStmt = $this->pdo->prepare(
+            'SELECT category, COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS amount
+             FROM expenses
+             WHERE business_id = :b AND is_deleted = 0 AND expense_date BETWEEN :from AND :to
+             GROUP BY category'
+        );
+        $expStmt->execute(['b' => $businessId, 'from' => $dateFrom, 'to' => $dateTo]);
+        $expenseByCat = [
+            'cogs_parts' => ['amount' => 0.0, 'count' => 0],
+            'fuel_field_ops' => ['amount' => 0.0, 'count' => 0],
+            'overhead' => ['amount' => 0.0, 'count' => 0],
+        ];
+        $totalExpenses = 0.0;
+        $expenseCount = 0;
+        foreach ($expStmt->fetchAll() as $er) {
+            $cat = (string) $er['category'];
+            $amt = round((float) $er['amount'], 2);
+            $cnt = (int) $er['cnt'];
+            if (array_key_exists($cat, $expenseByCat)) {
+                $expenseByCat[$cat] = ['amount' => $amt, 'count' => $cnt];
+            }
+            $totalExpenses = round($totalExpenses + $amt, 2);
+            $expenseCount += $cnt;
+        }
+
+        // 4. Profit & Loss (Net Income)
+        $netIncome = round($grossSales - $totalExpenses, 2);
+        $profitMarginPct = $grossSales > 0 ? round(($netIncome / $grossSales) * 100, 1) : 0.0;
+
+        return Response::ok([
+            'date_from' => $dateFrom,
+            'date_to' => $dateTo,
+            'basis' => $basis,
+            'comparison' => [
+                'accrual_billed_total' => $accrualBilledTotal,
+                'cash_collected_total' => $cashCollectedTotal,
+            ],
+            'sales' => [
+                'gross_sales' => $grossSales,
+                'record_count' => $salesRecordCount,
+                'unit_sales' => $salesMix['unit_sale'],
+                'servicing' => $salesMix['service'],
+                'parts' => $salesMix['parts'],
+                'other' => $salesMix['other'],
+            ],
+            'expenses' => [
+                'total_expenses' => $totalExpenses,
+                'expense_count' => $expenseCount,
+                'by_category' => $expenseByCat,
+            ],
+            'pnl' => [
+                'gross_sales' => $grossSales,
+                'total_expenses' => $totalExpenses,
+                'net_income' => $netIncome,
+                'profit_margin_pct' => $profitMarginPct,
+            ],
         ]);
     }
 
