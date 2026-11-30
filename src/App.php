@@ -22,6 +22,7 @@ use App\Controllers\InvoiceController;
 use App\Controllers\PaymentController;
 use App\Controllers\PublicInquiryController;
 use App\Controllers\RegistrationController;
+use App\Controllers\ReportController;
 use App\Controllers\ServiceLogController;
 use App\Controllers\SuperAdminController;
 use App\Registration\RegistrationService;
@@ -217,6 +218,9 @@ final class App
 
         $dashboard = fn (): DashboardController => new DashboardController($this->pdo());
         $r->get('/v1/dashboard', $lazy($dashboard, 'show'), $tenantAccess);
+
+        $reports = fn (): ReportController => new ReportController($this->pdo());
+        $r->get('/v1/reports/ar-aging', $lazy($reports, 'arAging'), $tenantAccess);
 
         $superAdmin = fn (): SuperAdminController => new SuperAdminController($this->pdo(), new AuditLogger($this->pdo()));
         $superOnly = [$auth, $roles([Role::SUPER_ADMIN])];

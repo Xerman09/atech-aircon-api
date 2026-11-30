@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.17.0] - 2026-11-30
+### Added
+- Phase 16 (API side): Financial Report — Accounts Receivable Aging (`ReportController::arAging`):
+  - `GET /v1/reports/ar-aging` (`as_of`, `bracket=current|1_30|31_60|60_plus`, `q`) evaluating unpaid invoice balances as of the chosen date and categorizing them into `Current`, `1–30 days`, `31–60 days`, and `60+ days` overdue brackets.
+- 2 new integration tests in `tests/ArAgingReportTest.php` (113 total).
+
 ## [0.16.0] - 2026-11-30
 ### Added
 - Phase 15 (API side): Tenant Admin Dashboard Command Center (`DashboardController`):
