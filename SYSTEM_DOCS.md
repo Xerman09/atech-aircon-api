@@ -1,6 +1,6 @@
 # ATech Aircon — API System Documentation
 
-**Version:** 0.7.0
+**Version:** 0.8.0
 
 ## Overview
 Vanilla PHP 8.4+ (`strict_types=1`) + MySQL/MariaDB REST API for the ATech Aircon Multi-Tenant Sales & Servicing SaaS Platform. Production: Hostinger, `https://api.aircon.dm3system.com/v1`.
@@ -35,7 +35,10 @@ All responses use `{ success, data, meta, error }`; errors are `{ code, message,
 | GET | `/v1/auth/me` | bearer | Trimmed profile with effective timezone and business |
 | POST | `/v1/auth/logout` | bearer | Revokes the current token |
 | POST | `/v1/auth/logout-all` | bearer | Revokes all of the user's tokens |
-| GET | `/v1/business` | bearer + tenant | Current tenant profile |
+| GET | `/v1/business` | bearer + tenant | Current tenant profile including storefront settings (`tagline`, `about`, `business_hours`, `coverage_areas`, `service_rates`, `ac_catalog`) |
+| PATCH | `/v1/business/storefront` | bearer + business_admin/super_admin + tenant | Update branding colors, contacts, address, timezone, currency, coverage areas, service rates, and AC catalog; audit logged |
+| POST | `/v1/business/logo` | bearer + business_admin/super_admin + tenant | Upload business logo (`multipart/form-data` field `logo`, magic-byte verified JPEG/PNG/WebP `<= 5MB`); audit logged |
+| GET | `/v1/public/uploads/{business_id}/{name}.{ext}` | public | Serves uploaded tenant image assets with strict filename validation and `Cache-Control` |
 | GET | `/v1/public/providers` | public | Directory of active businesses. Query: `q` (name), `city`, `barangay` (address or `settings.coverage_areas`), `page`, `per_page` (max 50). Meta: `page, per_page, total, total_pages`. 120 req/min per IP. |
 | GET | `/v1/public/slugs/{slug}` | public | `{ slug, available, reason }` for the registration form. 60 req/min per IP. |
 | POST | `/v1/public/register` | public | Creates a `pending` business and its first `business_admin` (one transaction). Body: `business_name, slug, owner_name, email, phone, password, city, barangay?, plan?, accept_terms: true, bot_token`. Returns 201 with `login_path`. 409 `slug_taken`, 422 field errors, 400 `bot_check_failed`, 429, 503 in production without a Turnstile secret. Limit `RATE_LIMIT_REGISTER_PER_HOUR` (default 5) per IP. |

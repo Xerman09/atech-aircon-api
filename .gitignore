@@ -8,6 +8,7 @@
 # runtime artifacts
 /storage/logs/*
 !/storage/logs/.gitkeep
+/storage/uploads
 /uploads
 /public/uploads
 *.log

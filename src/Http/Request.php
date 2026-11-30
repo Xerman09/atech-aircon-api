@@ -15,6 +15,7 @@ final class Request
     /**
      * @param array<string, string> $headers
      * @param array<string, mixed> $query
+     * @param array<string, array<string, mixed>> $files
      */
     public function __construct(
         public readonly string $method,
@@ -24,6 +25,7 @@ final class Request
         public readonly string $rawBody = '',
         public readonly string $ip = '0.0.0.0',
         public readonly string $requestId = '',
+        public readonly array $files = [],
     ) {
     }
 
@@ -62,6 +64,7 @@ final class Request
             (string) file_get_contents('php://input'),
             self::resolveIp((string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'), $headers, $bffSecret),
             self::cleanRequestId($headers['x-request-id'] ?? null),
+            $_FILES,
         );
     }
 

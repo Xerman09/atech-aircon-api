@@ -7,6 +7,7 @@ use App\Http\HttpException;
 use App\Http\Request;
 use App\Http\Response;
 use App\Security\RateLimiter;
+use App\Support\StorefrontSettings;
 use PDO;
 
 /**
@@ -107,9 +108,14 @@ final class DirectoryController
         if ($row === false) {
             throw HttpException::notFound('Business not found.');
         }
-        $settings = json_decode((string) ($row['settings'] ?? ''), true);
+        $storefront = StorefrontSettings::fromJson(is_string($row['settings'] ?? null) ? $row['settings'] : null);
         unset($row['settings']);
-        $row['coverage_areas'] = self::coverage(is_array($settings) ? $settings : []);
+        $row['tagline'] = $storefront['tagline'];
+        $row['about'] = $storefront['about'];
+        $row['business_hours'] = $storefront['business_hours'];
+        $row['coverage_areas'] = $storefront['coverage_areas'];
+        $row['service_rates'] = $storefront['service_rates'];
+        $row['ac_catalog'] = $storefront['ac_catalog'];
         return Response::ok($row);
     }
 
