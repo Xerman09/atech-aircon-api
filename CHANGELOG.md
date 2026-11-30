@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.15.0] - 2026-11-30
+### Added
+- Phase 14 (API side): Categorized Expense Tracker (`ExpenseController`):
+  - `GET /v1/expenses`, `GET /v1/expenses/{id}`, `POST /v1/expenses`, `PATCH /v1/expenses/{id}`, and admin-only soft-delete `DELETE /v1/expenses/{id}` with category summary totals (`cogs_parts`, `fuel_field_ops`, `overhead`), date-range and search filters, and `expense.created|updated|deleted` audit logs.
+  - `POST /v1/expenses/{id}/receipt` (magic-byte validated JPEG/PNG/WebP `<= 5MB` supplier receipt upload stored under `{uploadRoot}/{business_id}/` and served via `/v1/public/uploads/{business_id}/{name}.{ext}`, writing `expense.receipt.uploaded` audit log).
+- 4 new integration tests in `tests/ExpenseTest.php` (109 total).
+
 ## [0.14.0] - 2026-11-30
 ### Added
 - Phase 13 (API side): Accounts Receivable Ledger & Transactional Payment Posting (`PaymentController`):
