@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.8.0] - 2026-11-30
+### Added
+- Phase 7 (API side): Tenant storefront customization and logo uploads:
+  - `Support\StorefrontSettings` normalizer & validator for `tagline`, `about`, `business_hours`, `coverage_areas`, `service_rates`, and `ac_catalog`.
+  - `PATCH /v1/business/storefront` (`business_admin` / `super_admin` only, tenant-scoped, hex color + IANA timezone + currency + catalog/rates validation, writes `business.storefront.updated` audit log).
+  - `POST /v1/business/logo` (magic-byte verified JPEG/PNG/WebP `<= 5MB`, stored under `{uploadRoot}/{business_id}/`, writes `business.logo.updated` audit log).
+  - `GET /v1/public/uploads/{business_id}/{name}.{ext}` binary asset endpoint (`Response::binary()`).
+  - Expanded `GET /v1/business` and `GET /v1/public/businesses/{slug}` to expose storefront settings.
+- 5 new integration tests in `tests/StorefrontTest.php` (81 total).
+
 ## [0.7.0] - 2026-11-30
 ### Added
 - Phase 6 (API side): `SuperAdminController` with `super_admin`-only endpoints:

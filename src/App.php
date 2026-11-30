@@ -76,8 +76,10 @@ final class App
             ->withHeader('X-Content-Type-Options', 'nosniff')
             ->withHeader('X-Frame-Options', 'DENY')
             ->withHeader('Referrer-Policy', 'no-referrer')
-            ->withHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'")
-            ->withHeader('Cache-Control', 'no-store');
+            ->withHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+        if (!isset($response->headers['Cache-Control'])) {
+            $response->withHeader('Cache-Control', 'no-store');
+        }
         if (Env::get('APP_ENV', 'development') === 'production') {
             $response->withHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
         }
@@ -136,7 +138,17 @@ final class App
         );
         $r->get('/v1/public/slugs/{slug}', $lazy($registration, 'checkSlug'));
         $r->post('/v1/public/register', $lazy($registration, 'register'));
-        $r->get('/v1/business', $lazy(fn () => new BusinessController($this->pdo()), 'current'), [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN, Role::STAFF]), $tenant]);
+        $uploadDir = (string) Env::get('UPLOAD_DIR', '');
+        $uploadRoot = ($uploadDir !== '' && (is_dir($uploadDir) || @is_writable(dirname($uploadDir))))
+            ? $uploadDir
+            : ($this->basePath . '/storage/uploads');
+        $maxUploadBytes = max(1024, (int) Env::get('UPLOAD_MAX_BYTES', '5242880'));
+        $businessCtl = fn (): BusinessController => new BusinessController($this->pdo(), new AuditLogger($this->pdo()), $uploadRoot, $maxUploadBytes);
+
+        $r->get('/v1/business', $lazy($businessCtl, 'current'), [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN, Role::STAFF]), $tenant]);
+        $r->patch('/v1/business/storefront', $lazy($businessCtl, 'updateStorefront'), [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN]), $tenant]);
+        $r->post('/v1/business/logo', $lazy($businessCtl, 'uploadLogo'), [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN]), $tenant]);
+        $r->get('/v1/public/uploads/{business_id}/{name}.{ext}', $lazy($businessCtl, 'serveUpload'));
 
         $superAdmin = fn (): SuperAdminController => new SuperAdminController($this->pdo(), new AuditLogger($this->pdo()));
         $superOnly = [$auth, $roles([Role::SUPER_ADMIN])];
