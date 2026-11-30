@@ -379,6 +379,14 @@ final class ExpenseController
             'id' => $id,
         ]);
 
+        $oldReceipt = is_string($existing['receipt_path'] ?? null) ? basename($existing['receipt_path']) : '';
+        if ($oldReceipt !== '' && $oldReceipt !== $filename && preg_match('/^receipt-\d+-[a-f0-9]{8,40}\.(?:jpg|png|webp)$/', $oldReceipt) === 1) {
+            $oldFullPath = $tenantDir . DIRECTORY_SEPARATOR . $oldReceipt;
+            if (is_file($oldFullPath)) {
+                @unlink($oldFullPath);
+            }
+        }
+
         $this->audit->log('expense.receipt.uploaded', [
             'business_id' => $businessId,
             'user_id' => $ctx->userId,

@@ -203,6 +203,14 @@ final class BusinessController
         $this->pdo->prepare('UPDATE businesses SET logo_path = :logo, updated_by = :actor WHERE id = :id AND is_deleted = 0')
             ->execute(['logo' => $publicPath, 'actor' => $ctx->userId, 'id' => $businessId]);
 
+        $oldLogo = is_string($existing['logo_path'] ?? null) ? basename($existing['logo_path']) : '';
+        if ($oldLogo !== '' && $oldLogo !== $filename && preg_match('/^logo-[a-f0-9]{12,40}\.(?:jpg|png|webp)$/', $oldLogo) === 1) {
+            $oldFullPath = $tenantDir . DIRECTORY_SEPARATOR . $oldLogo;
+            if (is_file($oldFullPath)) {
+                @unlink($oldFullPath);
+            }
+        }
+
         $this->audit->log('business.logo.updated', [
             'business_id' => $businessId,
             'user_id' => $ctx->userId,
