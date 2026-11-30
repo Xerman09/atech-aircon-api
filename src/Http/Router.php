@@ -31,6 +31,11 @@ final class Router
         return $this->add('POST', $p, $h, $mw);
     }
 
+    public function patch(string $p, callable $h, array $mw = []): self
+    {
+        return $this->add('PATCH', $p, $h, $mw);
+    }
+
     public function dispatch(Request $request): Response
     {
         $path = rtrim($request->path, '/');

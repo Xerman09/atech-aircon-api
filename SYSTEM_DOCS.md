@@ -1,6 +1,6 @@
 # ATech Aircon — API System Documentation
 
-**Version:** 0.6.0
+**Version:** 0.7.0
 
 ## Overview
 Vanilla PHP 8.4+ (`strict_types=1`) + MySQL/MariaDB REST API for the ATech Aircon Multi-Tenant Sales & Servicing SaaS Platform. Production: Hostinger, `https://api.aircon.dm3system.com/v1`.
@@ -41,6 +41,11 @@ All responses use `{ success, data, meta, error }`; errors are `{ code, message,
 | POST | `/v1/public/register` | public | Creates a `pending` business and its first `business_admin` (one transaction). Body: `business_name, slug, owner_name, email, phone, password, city, barangay?, plan?, accept_terms: true, bot_token`. Returns 201 with `login_path`. 409 `slug_taken`, 422 field errors, 400 `bot_check_failed`, 429, 503 in production without a Turnstile secret. Limit `RATE_LIMIT_REGISTER_PER_HOUR` (default 5) per IP. |
 | GET | `/v1/public/businesses/{slug}` | public | Storefront profile for active or pending businesses (404 otherwise); public fields + coverage areas |
 | GET | `/v1/public/providers/locations` | public | Cities with barangays (from addresses + coverage areas of active tenants) for searchable filters |
+| GET | `/v1/super-admin/metrics` | bearer + super_admin | Platform counts: businesses by status, subscriptions by status, plans, tenant users, 30-day registrations |
+| GET | `/v1/super-admin/businesses` | bearer + super_admin | Paginated list of non-deleted businesses with owner summary and user counts (`q`, `status`, `plan`, `subscription_status`, `page`, `per_page`) |
+| GET | `/v1/super-admin/businesses/{id}` | bearer + super_admin | Single business detail with approval/suspension metadata and owner summary |
+| PATCH | `/v1/super-admin/businesses/{id}/status` | bearer + super_admin | Update status (`pending`, `active`, `suspended`, `closed`) + optional `reason`; suspending/closing immediately revokes active tenant tokens; audit logged |
+| PATCH | `/v1/super-admin/businesses/{id}/subscription` | bearer + super_admin | Update `subscription_plan`, `subscription_status`, and optional `subscription_expires_at`; audit logged |
 
 ### Authentication
 - Opaque 256-bit bearer tokens (`Authorization: Bearer <64 hex>`); only `SHA-256(token)` is stored in `user_tokens`. TTL `TOKEN_TTL_HOURS` (default 720). Tokens stop working on revoke, expiry, user deactivation/soft delete, or business suspension/closure.
