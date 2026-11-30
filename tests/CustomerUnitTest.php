@@ -77,6 +77,16 @@ return [
 
         $auditCount = (int) $pdo->query("SELECT COUNT(*) FROM audit_logs WHERE action = 'customer_unit.created' AND business_id = {$bizA}")->fetchColumn();
         assertSame(1, $auditCount);
+
+        // String "false" for is_inverter must be parsed strictly as false, not cast to true
+        $nonInv = $call('POST', "/v1/customers/{$custA}/units", [
+            'brand' => 'Carrier',
+            'unit_type' => 'window',
+            'horsepower' => 1.0,
+            'is_inverter' => 'false',
+        ], $staffAAuth);
+        assertSame(201, $nonInv->status);
+        assertSame(false, $nonInv->body['data']['is_inverter']);
     },
 
     'validates unit fields and blocks cross-tenant unit access' => static function () use ($call, $adminAAuth, $adminBAuth, $custA, $custB): void {
