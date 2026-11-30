@@ -36,6 +36,11 @@ final class Router
         return $this->add('PATCH', $p, $h, $mw);
     }
 
+    public function delete(string $p, callable $h, array $mw = []): self
+    {
+        return $this->add('DELETE', $p, $h, $mw);
+    }
+
     public function dispatch(Request $request): Response
     {
         $path = rtrim($request->path, '/');

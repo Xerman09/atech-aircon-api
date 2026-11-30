@@ -11,8 +11,10 @@ use App\Auth\TokenService;
 use App\Config\Env;
 use App\Controllers\AuthController;
 use App\Controllers\BusinessController;
+use App\Controllers\CustomerController;
 use App\Controllers\DirectoryController;
 use App\Controllers\HealthController;
+use App\Controllers\InquiryController;
 use App\Controllers\PublicInquiryController;
 use App\Controllers\RegistrationController;
 use App\Controllers\SuperAdminController;
@@ -158,6 +160,21 @@ final class App
         $r->patch('/v1/business/storefront', $lazy($businessCtl, 'updateStorefront'), [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN]), $tenant]);
         $r->post('/v1/business/logo', $lazy($businessCtl, 'uploadLogo'), [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN]), $tenant]);
         $r->get('/v1/public/uploads/{business_id}/{name}.{ext}', $lazy($businessCtl, 'serveUpload'));
+
+        $tenantAccess = [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN, Role::STAFF]), $tenant];
+        $tenantAdminOnly = [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN]), $tenant];
+
+        $inquiries = fn (): InquiryController => new InquiryController($this->pdo(), new AuditLogger($this->pdo()));
+        $r->get('/v1/inquiries', $lazy($inquiries, 'index'), $tenantAccess);
+        $r->patch('/v1/inquiries/{id}/status', $lazy($inquiries, 'updateStatus'), $tenantAccess);
+        $r->post('/v1/inquiries/{id}/convert', $lazy($inquiries, 'convert'), $tenantAccess);
+
+        $customers = fn (): CustomerController => new CustomerController($this->pdo(), new AuditLogger($this->pdo()));
+        $r->get('/v1/customers', $lazy($customers, 'index'), $tenantAccess);
+        $r->get('/v1/customers/{id}', $lazy($customers, 'show'), $tenantAccess);
+        $r->post('/v1/customers', $lazy($customers, 'store'), $tenantAccess);
+        $r->patch('/v1/customers/{id}', $lazy($customers, 'update'), $tenantAccess);
+        $r->delete('/v1/customers/{id}', $lazy($customers, 'destroy'), $tenantAdminOnly);
 
         $superAdmin = fn (): SuperAdminController => new SuperAdminController($this->pdo(), new AuditLogger($this->pdo()));
         $superOnly = [$auth, $roles([Role::SUPER_ADMIN])];
