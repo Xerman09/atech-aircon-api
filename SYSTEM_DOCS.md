@@ -1,6 +1,6 @@
 # ATech Aircon — API System Documentation
 
-**Version:** 0.18.0
+**Version:** 0.18.1
 
 ## Overview
 Vanilla PHP 8.4+ (`strict_types=1`) + MySQL/MariaDB REST API for the ATech Aircon Multi-Tenant Sales & Servicing SaaS Platform. Production: Hostinger, `https://api.aircon.dm3system.com/v1`.

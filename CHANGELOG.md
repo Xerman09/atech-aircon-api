@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.18.1] - 2026-11-30
+### Security & Fixes
+- `BUG-001`: Served supplier expense receipts via authenticated, tenant-scoped `GET /v1/expenses/{id}/receipt` (`Cache-Control: private, no-store`) and restricted `GET /v1/public/uploads/{business_id}/{name}` to storefront logos (`logo-*`) only.
+- `BUG-002`: Removed wildcard `.vercel.app` from default `CORS_ALLOWED_SUFFIXES` (defaulting to `.aircon.atech.com` with explicit Vercel project origins in `CORS_ALLOWED_ORIGINS`).
+- `BUG-006`: Added `RATE_LIMIT_LOGIN_PER_15MIN` env configuration for `AuthController` (defaults to `10` in production).
+- `BUG-008`: Added `payable=1` query filter on `GET /v1/invoices` (`status IN ('issued', 'partially_paid') AND balance_due > 0`).
+- `BUG-009`: Excluded `status = 'cancelled'` service logs from automated PMS due filters (`ServiceLogController`) and AC unit service aggregates (`CustomerUnitController`).
+- `BUG-010`: Moved inquiry lookup and conversion guard inside `beginTransaction()` with `SELECT ... FOR UPDATE` in `InquiryController::convert()` to prevent duplicate customer creation under concurrency.
+- `BUG-012`: Added fail-closed production Turnstile guard (`503`) to `PublicInquiryController::store()` when `APP_ENV=production` and `TURNSTILE_SECRET_KEY` is unconfigured.
+- `BUG-013`: Unlinked replaced logo and supplier receipt files from disk in `BusinessController::uploadLogo()` and `ExpenseController::uploadReceipt()`.
+- `BUG-016`: Replaced loose `(bool)` cast on `is_inverter` with strict boolean parsing in `CustomerUnitController` and wrapped customer creation (`INSERT` + `customer_code` update + audit log) in a PDO transaction in `CustomerController::store()`.
+
 ## [0.18.0] - 2026-11-30
 ### Added
 - Phase 17 (API side): Financial Reports — Sales, Expense & Net Income (`ReportController::financials`):
