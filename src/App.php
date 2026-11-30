@@ -14,6 +14,7 @@ use App\Controllers\BusinessController;
 use App\Controllers\CustomerController;
 use App\Controllers\CustomerUnitController;
 use App\Controllers\DirectoryController;
+use App\Controllers\ExpenseController;
 use App\Controllers\HealthController;
 use App\Controllers\InquiryController;
 use App\Controllers\InvoiceController;
@@ -204,6 +205,14 @@ final class App
         $r->get('/v1/payments', $lazy($payments, 'index'), $tenantAccess);
         $r->get('/v1/invoices/{invoice_id}/payments', $lazy($payments, 'invoicePayments'), $tenantAccess);
         $r->post('/v1/invoices/{invoice_id}/payments', $lazy($payments, 'store'), $tenantAccess);
+
+        $expenses = fn (): ExpenseController => new ExpenseController($this->pdo(), new AuditLogger($this->pdo()), $uploadRoot, $maxUploadBytes);
+        $r->get('/v1/expenses', $lazy($expenses, 'index'), $tenantAccess);
+        $r->get('/v1/expenses/{id}', $lazy($expenses, 'show'), $tenantAccess);
+        $r->post('/v1/expenses', $lazy($expenses, 'store'), $tenantAccess);
+        $r->patch('/v1/expenses/{id}', $lazy($expenses, 'update'), $tenantAccess);
+        $r->delete('/v1/expenses/{id}', $lazy($expenses, 'destroy'), $tenantAdminOnly);
+        $r->post('/v1/expenses/{id}/receipt', $lazy($expenses, 'uploadReceipt'), $tenantAccess);
 
         $superAdmin = fn (): SuperAdminController => new SuperAdminController($this->pdo(), new AuditLogger($this->pdo()));
         $superOnly = [$auth, $roles([Role::SUPER_ADMIN])];
