@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.11.0] - 2026-11-30
+### Added
+- Phase 10 (API side): Customer AC Unit Registry (`CustomerUnitController`):
+  - `GET /v1/customers/{customer_id}/units` and `POST /v1/customers/{customer_id}/units` (strict tenant + customer ownership checks, positive `horsepower` validation, `unit_type` / `status` enum checks, `install_date` / `warranty_until` validation, eager service log counts).
+  - `GET /v1/units/{id}`, `PATCH /v1/units/{id}`, and `DELETE /v1/units/{id}` (soft-delete only, `customer_unit.created|updated|deleted` audit logs).
+- 4 new integration tests in `tests/CustomerUnitTest.php` (93 total).
+
 ## [0.10.0] - 2026-11-30
 ### Added
 - Phase 9 (API side): Tenant Inquiry Queue (`InquiryController`) and Customer CRM & Geotagging (`CustomerController`):
