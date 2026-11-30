@@ -85,6 +85,19 @@ return [
         assertSame(['Concepcion Uno', 'Malanday'], $byCity['Marikina']);
         assertSame(['Bagumbayan'], $byCity['Quezon City']);
     },
+    'public business profile resolves active and pending, hides others' => function () use ($get, $pdo): void {
+        $pdo->exec("INSERT INTO businesses (slug, name, status) VALUES ('new-shop', 'New Shop', 'pending'), ('banned-shop', 'Banned Shop', 'suspended')");
+        $res = $get('/v1/public/businesses/cool-air');
+        assertSame(200, $res->status);
+        assertSame('Cool Air Services', $res->body['data']['name']);
+        assertSame('active', $res->body['data']['status']);
+        assertSame([['city' => 'Marikina', 'barangays' => ['Concepcion Uno', 'Malanday']]], $res->body['data']['coverage_areas']);
+        assertTrue(!array_key_exists('settings', $res->body['data']) && !array_key_exists('id', $res->body['data']), 'internal fields leaked');
+        assertSame('pending', $get('/v1/public/businesses/new-shop')->body['data']['status']);
+        assertSame(404, $get('/v1/public/businesses/banned-shop')->status);
+        assertSame(404, $get('/v1/public/businesses/gone-co')->status);
+        assertSame(404, $get('/v1/public/businesses/nope')->status);
+    },
     'directory is rate limited per IP' => function () use ($app): void {
         $status = 200;
         for ($i = 0; $i <= 120 && $status === 200; $i++) {

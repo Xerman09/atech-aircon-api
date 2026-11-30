@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.6.0] - 2026-11-30
+### Added
+- Phase 5 (API side): `GET /v1/public/businesses/{slug}` public storefront profile.
+- Trusted visitor IP from the tenant app server via `X-BFF-Secret` + `X-Client-IP` (`BFF_SHARED_SECRET`).
+- 2 new tests (69 total).
+
 ## [0.5.0] - 2026-11-30
 ### Added
 - Phase 4: `POST /v1/public/register` (business + first business admin in one transaction, pending status, audit logged) and `GET /v1/public/slugs/{slug}`.

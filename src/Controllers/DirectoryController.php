@@ -91,6 +91,28 @@ final class DirectoryController
         ]);
     }
 
+    /**
+     * GET /v1/public/businesses/{slug} — public storefront profile. Active and pending (still setting up)
+     * businesses resolve; suspended, closed, deleted or unknown slugs return 404.
+     */
+    public function show(Request $request): Response
+    {
+        $this->limiter->hit('directory:' . $request->ip, self::RATE_PER_MINUTE, 60);
+        $stmt = $this->pdo->prepare(
+            "SELECT slug, name, status, phone, email, address_line, barangay, city, province, logo_path, primary_color, accent_color, timezone, currency, settings
+             FROM businesses WHERE slug = :slug AND is_deleted = 0 AND status IN ('active', 'pending') LIMIT 1"
+        );
+        $stmt->execute(['slug' => $request->params['slug'] ?? '']);
+        $row = $stmt->fetch();
+        if ($row === false) {
+            throw HttpException::notFound('Business not found.');
+        }
+        $settings = json_decode((string) ($row['settings'] ?? ''), true);
+        unset($row['settings']);
+        $row['coverage_areas'] = self::coverage(is_array($settings) ? $settings : []);
+        return Response::ok($row);
+    }
+
     /** GET /v1/public/providers/locations — cities with their barangays, for the directory's searchable filters. */
     public function locations(Request $request): Response
     {

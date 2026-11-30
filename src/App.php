@@ -125,6 +125,7 @@ final class App
         $directory = fn (): DirectoryController => new DirectoryController($this->pdo(), new RateLimiter($this->pdo()));
         $r->get('/v1/public/providers', $lazy($directory, 'index'));
         $r->get('/v1/public/providers/locations', $lazy($directory, 'locations'));
+        $r->get('/v1/public/businesses/{slug}', $lazy($directory, 'show'));
         $registration = fn (): RegistrationController => new RegistrationController(
             new RegistrationService($this->pdo(), new AuditLogger($this->pdo())),
             new RateLimiter($this->pdo()),
