@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.10.0] - 2026-11-30
+### Added
+- Phase 9 (API side): Tenant Inquiry Queue (`InquiryController`) and Customer CRM & Geotagging (`CustomerController`):
+  - `GET /v1/inquiries`, `PATCH /v1/inquiries/{id}/status`, and `POST /v1/inquiries/{id}/convert` (transactional, idempotent 1-click lead-to-customer conversion with `CUST-XXXX` code and RA 10173 `consent_at` carry-over).
+  - `GET /v1/customers`, `GET /v1/customers/{id}`, `POST /v1/customers`, `PATCH /v1/customers/{id}`, and `DELETE /v1/customers/{id}` (soft-delete only, coordinate range validation `-90..90` / `-180..180`, `geotagged=1|0` filter, eager `unit_count`).
+  - `Router::delete()` helper.
+- 4 new integration tests in `tests/CrmTest.php` (89 total).
+
 ## [0.9.0] - 2026-11-30
 ### Added
 - Phase 8 (API side): `POST /v1/public/businesses/{slug}/inquiries` (`PublicInquiryController`) saving web leads tagged with `business_id`, recording RA 10173 explicit opt-in consent (`consent_given = 1`, `consent_version`, `consent_at`, `consent_ip`), enforcing per-IP rate limiting (`RATE_LIMIT_INQUIRY_PER_HOUR`, default 20/hr) and optional Turnstile verification, and writing `inquiry.submitted` to `audit_logs`.
