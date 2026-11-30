@@ -13,6 +13,7 @@ use App\Controllers\AuthController;
 use App\Controllers\BusinessController;
 use App\Controllers\DirectoryController;
 use App\Controllers\HealthController;
+use App\Controllers\PublicInquiryController;
 use App\Controllers\RegistrationController;
 use App\Controllers\SuperAdminController;
 use App\Registration\RegistrationService;
@@ -129,6 +130,14 @@ final class App
         $r->get('/v1/public/providers', $lazy($directory, 'index'));
         $r->get('/v1/public/providers/locations', $lazy($directory, 'locations'));
         $r->get('/v1/public/businesses/{slug}', $lazy($directory, 'show'));
+        $inquiryCtl = fn (): PublicInquiryController => new PublicInquiryController(
+            $this->pdo(),
+            new AuditLogger($this->pdo()),
+            new RateLimiter($this->pdo()),
+            $this->bot,
+            max(1, (int) Env::get('RATE_LIMIT_INQUIRY_PER_HOUR', '20')),
+        );
+        $r->post('/v1/public/businesses/{slug}/inquiries', $lazy($inquiryCtl, 'store'));
         $registration = fn (): RegistrationController => new RegistrationController(
             new RegistrationService($this->pdo(), new AuditLogger($this->pdo())),
             new RateLimiter($this->pdo()),
