@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.16.0] - 2026-11-30
+### Added
+- Phase 15 (API side): Tenant Admin Dashboard Command Center (`DashboardController`):
+  - `GET /v1/dashboard` returning tenant-scoped operational & financial KPIs (`today_jobs_count`, `pending_inquiries_count`, `due_pms_count`, `total_customers`, `total_units`, `month_sales_billed`, `month_collections`, `month_expenses`, `outstanding_ar_balance`), today's scheduled jobs, pending web inquiries, 30-day due/overdue PMS reminders, and geotagged customer pins for OpenStreetMap.
+- 2 new integration tests in `tests/DashboardTest.php` (111 total).
+
 ## [0.15.0] - 2026-11-30
 ### Added
 - Phase 14 (API side): Categorized Expense Tracker (`ExpenseController`):
