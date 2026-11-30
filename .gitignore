@@ -1,0 +1,15 @@
+# env
+.env
+.env.*
+!.env.example
+# dependencies
+/vendor
+/node_modules
+# runtime artifacts
+/storage/logs/*
+!/storage/logs/.gitkeep
+/uploads
+/public/uploads
+*.log
+.phpunit.result.cache
+.DS_Store

@@ -1,0 +1,13 @@
+{
+  "name": "atech/aircon-api",
+  "description": "ATech Aircon multi-tenant REST API (Vanilla PHP + MySQL).",
+  "version": "0.1.0",
+  "type": "project",
+  "license": "proprietary",
+  "require": {
+    "php": ">=8.2"
+  },
+  "autoload": {
+    "psr-4": { "App\\": "src/" }
+  }
+}
