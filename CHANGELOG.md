@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.9.0] - 2026-11-30
+### Added
+- Phase 8 (API side): `POST /v1/public/businesses/{slug}/inquiries` (`PublicInquiryController`) saving web leads tagged with `business_id`, recording RA 10173 explicit opt-in consent (`consent_given = 1`, `consent_version`, `consent_at`, `consent_ip`), enforcing per-IP rate limiting (`RATE_LIMIT_INQUIRY_PER_HOUR`, default 20/hr) and optional Turnstile verification, and writing `inquiry.submitted` to `audit_logs`.
+- 4 new integration tests in `tests/InquiryTest.php` (85 total).
+
 ## [0.8.0] - 2026-11-30
 ### Added
 - Phase 7 (API side): Tenant storefront customization and logo uploads:
