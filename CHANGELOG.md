@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.12.0] - 2026-11-30
+### Added
+- Phase 11 (API side): Service History & Automated PMS Due Filter (`ServiceLogController`):
+  - `GET /v1/units/{unit_id}/service-logs` and `POST /v1/units/{unit_id}/service-logs` (historical service logging per AC unit with `service_date`, `service_type`, `status`, assigned technician, `parts_used`, `freon_type`, `freon_used_kg`, `remarks`, `next_pms_due_date`, and computed `pms_due_state`).
+  - `GET /v1/service-logs` (tenant-wide service history with eager customer + unit joins, search, and automated PMS due filter `pms_due=due_30d|overdue|upcoming` sorted by `next_pms_due_date ASC`).
+  - `PATCH /v1/service-logs/{id}` and `DELETE /v1/service-logs/{id}` (soft-delete only, `service_log.created|updated|deleted` audit logs).
+- 4 new integration tests in `tests/ServiceLogTest.php` (97 total).
+
 ## [0.11.0] - 2026-11-30
 ### Added
 - Phase 10 (API side): Customer AC Unit Registry (`CustomerUnitController`):

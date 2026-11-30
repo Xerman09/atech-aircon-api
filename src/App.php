@@ -18,6 +18,7 @@ use App\Controllers\HealthController;
 use App\Controllers\InquiryController;
 use App\Controllers\PublicInquiryController;
 use App\Controllers\RegistrationController;
+use App\Controllers\ServiceLogController;
 use App\Controllers\SuperAdminController;
 use App\Registration\RegistrationService;
 use App\Security\BotVerifier;
@@ -183,6 +184,13 @@ final class App
         $r->get('/v1/units/{id}', $lazy($units, 'show'), $tenantAccess);
         $r->patch('/v1/units/{id}', $lazy($units, 'update'), $tenantAccess);
         $r->delete('/v1/units/{id}', $lazy($units, 'destroy'), $tenantAdminOnly);
+
+        $services = fn (): ServiceLogController => new ServiceLogController($this->pdo(), new AuditLogger($this->pdo()));
+        $r->get('/v1/service-logs', $lazy($services, 'index'), $tenantAccess);
+        $r->get('/v1/units/{unit_id}/service-logs', $lazy($services, 'unitLogs'), $tenantAccess);
+        $r->post('/v1/units/{unit_id}/service-logs', $lazy($services, 'store'), $tenantAccess);
+        $r->patch('/v1/service-logs/{id}', $lazy($services, 'update'), $tenantAccess);
+        $r->delete('/v1/service-logs/{id}', $lazy($services, 'destroy'), $tenantAdminOnly);
 
         $superAdmin = fn (): SuperAdminController => new SuperAdminController($this->pdo(), new AuditLogger($this->pdo()));
         $superOnly = [$auth, $roles([Role::SUPER_ADMIN])];
