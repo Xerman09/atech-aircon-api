@@ -16,6 +16,7 @@ final class Request
      * @param array<string, string> $headers
      * @param array<string, mixed> $query
      * @param array<string, array<string, mixed>> $files
+     * @param array<string, mixed> $post
      */
     public function __construct(
         public readonly string $method,
@@ -26,6 +27,7 @@ final class Request
         public readonly string $ip = '0.0.0.0',
         public readonly string $requestId = '',
         public readonly array $files = [],
+        public readonly array $post = [],
     ) {
     }
 
@@ -65,6 +67,7 @@ final class Request
             self::resolveIp((string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'), $headers, $bffSecret),
             self::cleanRequestId($headers['x-request-id'] ?? null),
             $_FILES,
+            $_POST,
         );
     }
 
@@ -108,5 +111,15 @@ final class Request
             throw HttpException::badRequest('Request body must be a JSON object.');
         }
         return $data;
+    }
+
+    /** @return array<string, mixed> multipart form fields or JSON object body */
+    public function formOrJson(): array
+    {
+        $contentType = strtolower((string) $this->header('content-type'));
+        if ($this->post !== [] || str_contains($contentType, 'multipart/form-data')) {
+            return $this->post;
+        }
+        return $this->json();
     }
 }

@@ -152,20 +152,23 @@ final class App
             max(1, (int) Env::get('RATE_LIMIT_INQUIRY_PER_HOUR', '20')),
         );
         $r->post('/v1/public/businesses/{slug}/inquiries', $lazy($inquiryCtl, 'store'));
+        $uploadDir = (string) Env::get('UPLOAD_DIR', '');
+        $uploadRoot = ($uploadDir !== '' && (is_dir($uploadDir) || @is_writable(dirname($uploadDir))))
+            ? $uploadDir
+            : ($this->basePath . '/storage/uploads');
+        $maxUploadBytes = max(1024, (int) Env::get('UPLOAD_MAX_BYTES', '5242880'));
+
         $registration = fn (): RegistrationController => new RegistrationController(
             new RegistrationService($this->pdo(), new AuditLogger($this->pdo())),
             new RateLimiter($this->pdo()),
             $this->bot,
             Env::get('APP_ENV', 'development') === 'production',
             max(1, (int) Env::get('RATE_LIMIT_REGISTER_PER_HOUR', '5')),
+            $uploadRoot,
+            $maxUploadBytes,
         );
         $r->get('/v1/public/slugs/{slug}', $lazy($registration, 'checkSlug'));
         $r->post('/v1/public/register', $lazy($registration, 'register'));
-        $uploadDir = (string) Env::get('UPLOAD_DIR', '');
-        $uploadRoot = ($uploadDir !== '' && (is_dir($uploadDir) || @is_writable(dirname($uploadDir))))
-            ? $uploadDir
-            : ($this->basePath . '/storage/uploads');
-        $maxUploadBytes = max(1024, (int) Env::get('UPLOAD_MAX_BYTES', '5242880'));
         $businessCtl = fn (): BusinessController => new BusinessController($this->pdo(), new AuditLogger($this->pdo()), $uploadRoot, $maxUploadBytes);
 
         $r->get('/v1/business', $lazy($businessCtl, 'current'), [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN, Role::STAFF]), $tenant]);

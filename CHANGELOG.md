@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.19.0] - 2026-12-01
+### Added
+- Optional business logo upload on `POST /v1/public/register`:
+  - `Request::formOrJson()` adds `multipart/form-data` support alongside existing `application/json` requests (`$_POST` normalization + magic-byte `finfo` image validation `<= 5MB` for JPEG, PNG, and WebP).
+  - `RegistrationService::register()` stores uploaded logos under `{UPLOAD_DIR}/{business_id}/logo-{hex}.{ext}`, saves `businesses.logo_path`, cleans up saved files on rollback, and returns `logo_path` in the `201` response.
+- Added integration test in `tests/RegistrationTest.php` verifying valid PNG upload + serving (`200 OK`) and fake image rejection (`422`) (117 tests total).
+
 ## [0.18.1] - 2026-11-30
 ### Security & Fixes
 - `BUG-001`: Served supplier expense receipts via authenticated, tenant-scoped `GET /v1/expenses/{id}/receipt` (`Cache-Control: private, no-store`) and restricted `GET /v1/public/uploads/{business_id}/{name}` to storefront logos (`logo-*`) only.

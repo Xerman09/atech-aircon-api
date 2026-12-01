@@ -34,11 +34,15 @@ final class RegistrationService
 
     /**
      * @param array{business_name: string, slug: string, owner_name: string, email: string, phone: string, password: string, city: string, barangay: ?string, plan: string} $data
-     * @return array{business: array{id: int, slug: string, name: string, status: string, plan: string}, owner: array{id: int, email: string}}
+     * @param ?array{tmp_name: string, ext: string, mime: string, size: int} $logo
+     * @return array{business: array{id: int, slug: string, name: string, status: string, plan: string, logo_path: ?string}, owner: array{id: int, email: string}}
      */
-    public function register(array $data, Request $request): array
+    public function register(array $data, Request $request, ?array $logo = null, string $uploadRoot = ''): array
     {
         $hash = PasswordHasher::hash($data['password']);
+        $savedFile = null;
+        $logoPath = null;
+
         $this->pdo->beginTransaction();
         try {
             $this->pdo->prepare(
@@ -50,6 +54,21 @@ final class RegistrationService
             ]);
             $businessId = (int) $this->pdo->lastInsertId();
 
+            if ($logo !== null && $uploadRoot !== '') {
+                $tenantDir = rtrim($uploadRoot, '/\\') . DIRECTORY_SEPARATOR . $businessId;
+                if (!is_dir($tenantDir) && !@mkdir($tenantDir, 0755, true) && !is_dir($tenantDir)) {
+                    throw new HttpException(500, 'upload_storage_error', 'Unable to prepare upload directory.');
+                }
+                $filename = 'logo-' . bin2hex(random_bytes(10)) . '.' . $logo['ext'];
+                $targetPath = $tenantDir . DIRECTORY_SEPARATOR . $filename;
+                $bytes = file_get_contents($logo['tmp_name']);
+                if ($bytes === false || file_put_contents($targetPath, $bytes) === false) {
+                    throw new HttpException(500, 'upload_storage_error', 'Unable to save business logo.');
+                }
+                $savedFile = $targetPath;
+                $logoPath = "/v1/public/uploads/{$businessId}/{$filename}";
+            }
+
             $this->pdo->prepare(
                 "INSERT INTO users (business_id, role, full_name, email, phone, password_hash, password_changed_at, terms_version, terms_accepted_at, terms_accepted_ip)
                  VALUES (:b, 'business_admin', :name, :email, :phone, :hash, NOW(), :tv, NOW(), :ip)"
@@ -59,16 +78,20 @@ final class RegistrationService
             ]);
             $userId = (int) $this->pdo->lastInsertId();
 
-            $this->pdo->prepare('UPDATE businesses SET created_by = :u, updated_by = :u2 WHERE id = :b')->execute(['u' => $userId, 'u2' => $userId, 'b' => $businessId]);
+            $this->pdo->prepare('UPDATE businesses SET logo_path = :logo, created_by = :u, updated_by = :u2 WHERE id = :b')
+                ->execute(['logo' => $logoPath, 'u' => $userId, 'u2' => $userId, 'b' => $businessId]);
             $this->pdo->prepare('UPDATE users SET created_by = :u, updated_by = :u2 WHERE id = :u3 AND business_id = :b')->execute(['u' => $userId, 'u2' => $userId, 'u3' => $userId, 'b' => $businessId]);
 
             $this->audit->log('business.registered', [
                 'business_id' => $businessId, 'user_id' => $userId, 'entity_type' => 'business', 'entity_id' => $businessId,
-                'new' => ['slug' => $data['slug'], 'plan' => $data['plan'], 'terms_version' => self::TERMS_VERSION],
+                'new' => ['slug' => $data['slug'], 'plan' => $data['plan'], 'terms_version' => self::TERMS_VERSION, 'logo_path' => $logoPath],
                 'ip' => $request->ip, 'user_agent' => $request->userAgent(), 'request_id' => $request->requestId,
             ]);
             $this->pdo->commit();
         } catch (PDOException $e) {
+            if ($savedFile !== null && is_file($savedFile)) {
+                @unlink($savedFile);
+            }
             $this->rollBack();
             // 23000 = integrity constraint violation: the slug was claimed between the check and the insert.
             if ($e->getCode() === '23000' && str_contains($e->getMessage(), 'uq_businesses_slug')) {
@@ -76,12 +99,15 @@ final class RegistrationService
             }
             throw $e;
         } catch (Throwable $e) {
+            if ($savedFile !== null && is_file($savedFile)) {
+                @unlink($savedFile);
+            }
             $this->rollBack();
             throw $e;
         }
 
         return [
-            'business' => ['id' => $businessId, 'slug' => $data['slug'], 'name' => $data['business_name'], 'status' => 'pending', 'plan' => $data['plan']],
+            'business' => ['id' => $businessId, 'slug' => $data['slug'], 'name' => $data['business_name'], 'status' => 'pending', 'plan' => $data['plan'], 'logo_path' => $logoPath],
             'owner' => ['id' => $userId, 'email' => $data['email']],
         ];
     }

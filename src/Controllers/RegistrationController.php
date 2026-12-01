@@ -12,12 +12,18 @@ use App\Registration\SlugPolicy;
 use App\Security\BotVerifier;
 use App\Security\RateLimiter;
 use App\Support\Input;
+use finfo;
 
 final class RegistrationController
 {
     public const REGISTER_MAX_PER_HOUR = 5;
     public const SLUG_CHECKS_PER_MINUTE = 60;
     public const PLANS = ['free', 'starter', 'pro', 'enterprise'];
+    private const ALLOWED_LOGO_MIMES = [
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        'image/webp' => 'webp',
+    ];
 
     public function __construct(
         private readonly RegistrationService $service,
@@ -25,6 +31,8 @@ final class RegistrationController
         private readonly BotVerifier $bot,
         private readonly bool $requireBot = false,
         private readonly int $registerPerHour = self::REGISTER_MAX_PER_HOUR,
+        private readonly string $uploadRoot = '',
+        private readonly int $maxUploadBytes = 5_242_880,
     ) {
     }
 
@@ -42,7 +50,7 @@ final class RegistrationController
 
     /**
      * POST /v1/public/register
-     * { business_name, slug, owner_name, email, phone, password, city, barangay?, plan?, accept_terms: true, bot_token? }
+     * Accepts application/json or multipart/form-data (with optional `logo` image upload <= 5MB).
      */
     public function register(Request $request): Response
     {
@@ -50,7 +58,13 @@ final class RegistrationController
             throw new HttpException(503, 'registration_unavailable', 'Registration is temporarily unavailable. Please try again later.');
         }
         $this->limiter->hit('register:' . $request->ip, $this->registerPerHour, 3600);
-        $body = $request->json();
+        $isMultipart = $request->post !== [] || str_contains(strtolower((string) $request->header('content-type')), 'multipart/form-data');
+        $body = $request->formOrJson();
+        if ($isMultipart && array_key_exists('accept_terms', $body)) {
+            if ($body['accept_terms'] === 'true' || $body['accept_terms'] === '1') {
+                $body['accept_terms'] = true;
+            }
+        }
         $in = new Input($body);
         $data = [
             'business_name' => $in->string('business_name', true, 150, 2),
@@ -70,6 +84,7 @@ final class RegistrationController
         if ($data['password'] !== null && ($err = PasswordHasher::policyError($data['password'])) !== null) {
             $in->addError('password', $err);
         }
+        $logo = $this->validateOptionalLogo($request->files['logo'] ?? null, $in);
         $in->validate();
 
         $token = $body['bot_token'] ?? null;
@@ -77,15 +92,54 @@ final class RegistrationController
             throw new HttpException(400, 'bot_check_failed', 'We could not confirm you are human. Please complete the check and try again.');
         }
         if ($this->service->isSlugTaken((string) $data['slug'])) {
-            throw new HttpException(409, 'slug_taken', 'That page address is already taken. Please choose another.', ['fields' => ['slug' => 'This address is already taken.']]);
+            throw new HttpException(409, 'slug_taken', 'That page address was already taken. Please choose another.', ['fields' => ['slug' => 'This address is already taken.']]);
         }
 
         /** @var array{business_name: string, slug: string, owner_name: string, email: string, phone: string, password: string, city: string, barangay: ?string, plan: string} $data */
-        $result = $this->service->register($data, $request);
+        $result = $this->service->register($data, $request, $logo, $this->uploadRoot);
         return Response::ok([
             'business' => $result['business'],
             'owner' => $result['owner'],
             'login_path' => '/sites/' . $result['business']['slug'] . '/admin/login',
         ], null, 201);
+    }
+
+    /** @return ?array{tmp_name: string, ext: string, mime: string, size: int} */
+    private function validateOptionalLogo(mixed $file, Input $in): ?array
+    {
+        if ($file === null || !is_array($file)) {
+            return null;
+        }
+        $uploadError = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+        if ($uploadError === UPLOAD_ERR_NO_FILE) {
+            return null;
+        }
+        if ($uploadError !== UPLOAD_ERR_OK) {
+            $in->addError('logo', 'Logo upload failed. Please try a smaller image file.');
+            return null;
+        }
+        $tmpPath = $file['tmp_name'] ?? null;
+        if (!is_string($tmpPath) || !is_file($tmpPath) || !is_readable($tmpPath)) {
+            $in->addError('logo', 'Uploaded logo file could not be read.');
+            return null;
+        }
+        $size = (int) filesize($tmpPath);
+        if ($size <= 0 || $size > $this->maxUploadBytes) {
+            $maxMb = (int) round($this->maxUploadBytes / 1_048_576);
+            $in->addError('logo', "Logo must be smaller than {$maxMb}MB.");
+            return null;
+        }
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $mime = (string) $finfo->file($tmpPath);
+        if (!isset(self::ALLOWED_LOGO_MIMES[$mime])) {
+            $in->addError('logo', 'Only JPEG, PNG, and WebP images are allowed for business logos.');
+            return null;
+        }
+        return [
+            'tmp_name' => $tmpPath,
+            'ext' => self::ALLOWED_LOGO_MIMES[$mime],
+            'mime' => $mime,
+            'size' => $size,
+        ];
     }
 }

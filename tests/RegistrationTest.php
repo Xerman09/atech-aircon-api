@@ -159,6 +159,58 @@ return [
         }
         assertSame(503, $res->status);
     },
+    'registers a business with a valid PNG logo via multipart form and rejects fake logos' => function () use ($app, $pdo, $valid): void {
+        $fakeTmp = tempnam(sys_get_temp_dir(), 'reg-fake-');
+        $pngTmp = tempnam(sys_get_temp_dir(), 'reg-png-');
+        assertTrue($fakeTmp !== false && $pngTmp !== false, 'tempnam failed');
+        file_put_contents($fakeTmp, '<?php echo "evil"; ?>');
+        $pngBytes = (string) base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=');
+        file_put_contents($pngTmp, $pngBytes);
+
+        try {
+            $postFields = $valid(['slug' => 'logo-bad', 'email' => 'badlogo@x.test', 'accept_terms' => 'true']);
+            $badRes = $app->handle(new Request(
+                'POST',
+                '/v1/public/register',
+                ['content-type' => 'multipart/form-data; boundary=---test'],
+                [],
+                '',
+                '10.7.0.1',
+                'req-logo-bad-01',
+                ['logo' => ['name' => 'evil.png', 'type' => 'image/png', 'tmp_name' => $fakeTmp, 'error' => UPLOAD_ERR_OK, 'size' => filesize($fakeTmp)]],
+                $postFields,
+            ));
+            assertSame(422, $badRes->status);
+            assertTrue(isset($badRes->body['error']['details']['fields']['logo']), 'fake logo must fail validation');
+            assertSame(0, (int) $pdo->query("SELECT COUNT(*) FROM businesses WHERE slug = 'logo-bad'")->fetchColumn());
+
+            $okFields = $valid(['slug' => 'logo-ok-co', 'email' => 'oklogo@x.test', 'accept_terms' => 'true']);
+            $okRes = $app->handle(new Request(
+                'POST',
+                '/v1/public/register',
+                ['content-type' => 'multipart/form-data; boundary=---test'],
+                [],
+                '',
+                '10.7.0.2',
+                'req-logo-ok-01',
+                ['logo' => ['name' => 'shop.png', 'type' => 'image/png', 'tmp_name' => $pngTmp, 'error' => UPLOAD_ERR_OK, 'size' => strlen($pngBytes)]],
+                $okFields,
+            ));
+            assertSame(201, $okRes->status);
+            $logoPath = $okRes->body['data']['business']['logo_path'] ?? null;
+            assertTrue(is_string($logoPath) && str_starts_with($logoPath, '/v1/public/uploads/'), 'logo_path returned');
+            $serveRes = $app->handle(new Request('GET', (string) $logoPath, [], [], '', '10.7.0.3'));
+            assertSame(200, $serveRes->status);
+            assertSame($pngBytes, $serveRes->rawContent);
+            $savedFile = dirname(__DIR__) . '/storage/uploads/' . (int) $okRes->body['data']['business']['id'] . '/' . basename((string) $logoPath);
+            if (is_file($savedFile)) {
+                @unlink($savedFile);
+            }
+        } finally {
+            @unlink($fakeTmp);
+            @unlink($pngTmp);
+        }
+    },
     'migration 003 rolls back cleanly' => function () use ($db): void {
         assertSame(['003'], $db['migrator']->down(1));
         $cols = $db['pdo']->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME LIKE 'terms_%'")->fetchColumn();
