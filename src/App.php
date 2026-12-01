@@ -20,6 +20,7 @@ use App\Controllers\HealthController;
 use App\Controllers\InquiryController;
 use App\Controllers\InvoiceController;
 use App\Controllers\PaymentController;
+use App\Controllers\PlanController;
 use App\Controllers\PublicInquiryController;
 use App\Controllers\RegistrationController;
 use App\Controllers\ReportController;
@@ -233,12 +234,16 @@ final class App
         $r->get('/v1/reports/financials', $lazy($reports, 'financials'), $tenantAccess);
 
         $superAdmin = fn (): SuperAdminController => new SuperAdminController($this->pdo(), new AuditLogger($this->pdo()));
+        $plansCtl = fn (): PlanController => new PlanController($this->pdo(), new AuditLogger($this->pdo()));
         $superOnly = [$auth, $roles([Role::SUPER_ADMIN])];
+        $r->get('/v1/public/plans', $lazy($plansCtl, 'publicIndex'));
         $r->get('/v1/super-admin/metrics', $lazy($superAdmin, 'metrics'), $superOnly);
         $r->get('/v1/super-admin/businesses', $lazy($superAdmin, 'businesses'), $superOnly);
         $r->get('/v1/super-admin/businesses/{id}', $lazy($superAdmin, 'showBusiness'), $superOnly);
         $r->patch('/v1/super-admin/businesses/{id}/status', $lazy($superAdmin, 'updateStatus'), $superOnly);
         $r->patch('/v1/super-admin/businesses/{id}/subscription', $lazy($superAdmin, 'updateSubscription'), $superOnly);
+        $r->get('/v1/super-admin/plans', $lazy($plansCtl, 'index'), $superOnly);
+        $r->patch('/v1/super-admin/plans/{plan}', $lazy($plansCtl, 'update'), $superOnly);
 
         return $this->router = $r;
     }

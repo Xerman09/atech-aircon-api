@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.20.0] - 2026-12-01
+### Added
+- **Phase S3 — Plan Definitions & Module Entitlements (`004_up.sql`/`004_down.sql`, `src/Support/PlanCatalog.php`, `src/Controllers/PlanController.php`):**
+  - Created `plan_definitions` table seeded with `free`, `starter`, `pro`, and `enterprise` tiers mapped to the 11 canonical tenant SaaS modules (`public_storefront`, `inquiry_queue`, `customer_crm`, `ac_registry`, `service_history`, `invoicing`, `ar_payments`, `brand_customizer`, `expense_tracker`, `financial_reports`, `subdomain_routing`).
+  - Added `GET /v1/public/plans`, `GET /v1/super-admin/plans` (with per-tier business counts), and `PATCH /v1/super-admin/plans/{plan}` (with strict module/seat validation and `super_admin.plan.updated` audit logging).
+  - Added integration tests in `tests/PlanDefinitionsTest.php` and updated `tests/SchemaTest.php` & `tests/RegistrationTest.php` for migration `004`.
+
 ## [0.19.0] - 2026-12-01
 ### Added
 - Optional business logo upload on `POST /v1/public/register`:

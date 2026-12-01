@@ -1,6 +1,6 @@
 # ATech Aircon — API System Documentation
 
-**Version:** 0.19.0
+**Version:** 0.20.0
 
 ## Overview
 Vanilla PHP 8.4+ (`strict_types=1`) + MySQL/MariaDB REST API for the ATech Aircon Multi-Tenant Sales & Servicing SaaS Platform. Production: Hostinger, `https://api.aircon.dm3system.com/v1`.
@@ -79,11 +79,14 @@ All responses use `{ success, data, meta, error }`; errors are `{ code, message,
 | GET | `/v1/public/businesses/{slug}` | public | Storefront profile for active or pending businesses (404 otherwise); public fields + storefront settings |
 | POST | `/v1/public/businesses/{slug}/inquiries` | public | Submit a customer booking/inquiry lead tagged with `business_id`; requires RA 10173 `consent_given: true`, rate-limited (`RATE_LIMIT_INQUIRY_PER_HOUR`, default 20/hr), optional Turnstile check, audit logged |
 | GET | `/v1/public/providers/locations` | public | Cities with barangays (from addresses + coverage areas of active tenants) for searchable filters |
+| GET | `/v1/public/plans` | public | Active SaaS subscription plan definitions (`free`, `starter`, `pro`, `enterprise`) and the 11-module catalog |
 | GET | `/v1/super-admin/metrics` | bearer + super_admin | Platform counts: businesses by status, subscriptions by status, plans, tenant users, 30-day registrations |
 | GET | `/v1/super-admin/businesses` | bearer + super_admin | Paginated list of non-deleted businesses with owner summary and user counts (`q`, `status`, `plan`, `subscription_status`, `page`, `per_page`) |
 | GET | `/v1/super-admin/businesses/{id}` | bearer + super_admin | Single business detail with approval/suspension metadata and owner summary |
 | PATCH | `/v1/super-admin/businesses/{id}/status` | bearer + super_admin | Update status (`pending`, `active`, `suspended`, `closed`) + optional `reason`; suspending/closing immediately revokes active tenant tokens; audit logged |
 | PATCH | `/v1/super-admin/businesses/{id}/subscription` | bearer + super_admin | Update `subscription_plan`, `subscription_status`, and optional `subscription_expires_at`; audit logged |
+| GET | `/v1/super-admin/plans` | bearer + super_admin | Configurable plan tiers (`plan_definitions`), live business counts per tier, and module entitlement catalog |
+| PATCH | `/v1/super-admin/plans/{plan}` | bearer + super_admin | Update plan display name, tagline, optional PHP price, max users, custom branding/subdomain flags, and per-module toggles; audit logged |
 
 ### Authentication
 - Opaque 256-bit bearer tokens (`Authorization: Bearer <64 hex>`); only `SHA-256(token)` is stored in `user_tokens`. TTL `TOKEN_TTL_HOURS` (default 720). Tokens stop working on revoke, expiry, user deactivation/soft delete, or business suspension/closure.
