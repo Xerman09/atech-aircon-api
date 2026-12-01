@@ -25,6 +25,7 @@ use App\Controllers\PublicInquiryController;
 use App\Controllers\RegistrationController;
 use App\Controllers\ReportController;
 use App\Controllers\ServiceLogController;
+use App\Controllers\SubscriptionBillingController;
 use App\Controllers\SuperAdminController;
 use App\Registration\RegistrationService;
 use App\Security\BotVerifier;
@@ -249,6 +250,10 @@ final class App
         $r->patch('/v1/super-admin/businesses/{id}/subscription', $lazy($superAdmin, 'updateSubscription'), $superOnly);
         $r->get('/v1/super-admin/audit-logs', $lazy($superAdmin, 'auditLogs'), $superOnly);
         $r->get('/v1/super-admin/system-health', $lazy($superAdmin, 'systemHealth'), $superOnly);
+        $subBilling = fn (): SubscriptionBillingController => new SubscriptionBillingController($this->pdo(), new AuditLogger($this->pdo()));
+        $r->get('/v1/super-admin/subscription-billing', $lazy($subBilling, 'overview'), $superOnly);
+        $r->post('/v1/super-admin/subscription-invoices', $lazy($subBilling, 'createInvoice'), $superOnly);
+        $r->post('/v1/super-admin/subscription-invoices/{id}/payments', $lazy($subBilling, 'postPayment'), $superOnly);
         $r->get('/v1/super-admin/plans', $lazy($plansCtl, 'index'), $superOnly);
         $r->patch('/v1/super-admin/plans/{plan}', $lazy($plansCtl, 'update'), $superOnly);
 

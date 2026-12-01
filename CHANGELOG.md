@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.22.0] - 2026-12-02
+### Added
+- Migration `005_up.sql` / `005_down.sql`: persistent `subscription_invoices` and `subscription_payments` tables for tracking SaaS subscription fee billing, profit collection logs, and client unpaid balances.
+- `SubscriptionBillingController` exposing `GET /v1/super-admin/subscription-billing`, `POST /v1/super-admin/subscription-invoices`, and `POST /v1/super-admin/subscription-invoices/{id}/payments` with idempotency protection, monthly profit aggregation, and unpaid/overdue business ranking.
+- `SubscriptionBillingTest` covering RBAC guards, unpaid ranking, partial/idempotent/full payment posting, monthly profit logs, and subscription entitlement extension.
+
 ## [0.21.1] - 2026-12-01
 ### Added
 - Optional boolean `remember_me` parameter on `POST /v1/auth/login` (`AuthController`, `AuthService`, `TokenService`): issues a 12-hour standard session (`web`) by default or a 30-day persistent token (`web-remembered`, 720h) when `remember_me: true`, and records `remember_me` in login audit logs (`tests/AuthTest.php`).
