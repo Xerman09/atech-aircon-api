@@ -1,6 +1,6 @@
 # ATech Aircon — API System Documentation
 
-**Version:** 0.21.0
+**Version:** 0.21.1
 
 ## Overview
 Vanilla PHP 8.4+ (`strict_types=1`) + MySQL/MariaDB REST API for the ATech Aircon Multi-Tenant Sales & Servicing SaaS Platform. Production: Hostinger, `https://api.aircon.dm3system.com/v1`.
@@ -31,7 +31,7 @@ All responses use `{ success, data, meta, error }`; errors are `{ code, message,
 | Method | Path | Auth | Notes |
 | :--- | :--- | :--- | :--- |
 | GET | `/v1/health` | public | PHP, DB, storage checks; 503 when degraded |
-| POST | `/v1/auth/login` | public | `{ email, password, business_slug? }`: tenant users send their slug, super admins omit it. Rate limit 10 / 15 min per IP. |
+| POST | `/v1/auth/login` | public | `{ email, password, business_slug?, remember_me? }`: tenant users send their slug, super admins omit it. Default 12h session or 720h (`30d`) when `remember_me` is true. Rate limit 10 / 15 min per IP. |
 | GET | `/v1/auth/me` | bearer | Trimmed profile with effective timezone and business |
 | POST | `/v1/auth/logout` | bearer | Revokes the current token |
 | POST | `/v1/auth/logout-all` | bearer | Revokes all of the user's tokens |

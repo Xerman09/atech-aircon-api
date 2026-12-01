@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.21.1] - 2026-12-01
+### Added
+- Optional boolean `remember_me` parameter on `POST /v1/auth/login` (`AuthController`, `AuthService`, `TokenService`): issues a 12-hour standard session (`web`) by default or a 30-day persistent token (`web-remembered`, 720h) when `remember_me: true`, and records `remember_me` in login audit logs (`tests/AuthTest.php`).
+
 ## [0.21.0] - 2026-12-01
 ### Added
 - **Phase S6 (API side) — Platform Audit Logs & System Health (`SuperAdminController::auditLogs`, `SuperAdminController::systemHealth`):**

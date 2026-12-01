@@ -7,6 +7,7 @@ use App\Audit\AuditLogger;
 use App\Auth\AuthService;
 use App\Auth\Guard;
 use App\Auth\TokenService;
+use App\Http\HttpException;
 use App\Http\Request;
 use App\Http\Response;
 use App\Security\RateLimiter;
@@ -27,21 +28,28 @@ final class AuthController
     ) {
     }
 
-    /** POST /v1/auth/login  { email, password, business_slug? } */
+    /** POST /v1/auth/login  { email, password, business_slug?, remember_me? } */
     public function login(Request $request): Response
     {
         $this->limiter->hit('login:' . $request->ip, $this->loginMaxPerWindow, self::LOGIN_WINDOW_SECONDS);
-        $in = new Input($request->json());
+        $body = $request->json();
+        $in = new Input($body);
         $email = $in->email('email');
         $password = $in->password('password');
         $slug = $in->slug('business_slug', false);
         $in->validate();
 
-        $result = $this->auth->login((string) $email, (string) $password, $slug, $request);
+        $rawRemember = $body['remember_me'] ?? false;
+        if (!is_bool($rawRemember)) {
+            throw HttpException::validation(['remember_me' => 'remember_me must be true or false.']);
+        }
+
+        $result = $this->auth->login((string) $email, (string) $password, $slug, $request, $rawRemember);
         return Response::ok([
             'token' => $result['token'],
             'token_type' => 'Bearer',
             'expires_at' => Time::iso($result['expires_at']),
+            'remember_me' => $result['remember_me'],
             'user' => $result['user'],
         ]);
     }

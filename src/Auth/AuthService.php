@@ -16,6 +16,8 @@ final class AuthService
 {
     public const MAX_FAILED_ATTEMPTS = 5;
     public const LOCKOUT_MINUTES = 15;
+    public const SESSION_TTL_HOURS = 12;
+    public const REMEMBER_TTL_HOURS = 720;
 
     public function __construct(
         private readonly PDO $pdo,
@@ -24,8 +26,8 @@ final class AuthService
     ) {
     }
 
-    /** @return array{token: string, expires_at: string, user: array<string, mixed>} */
-    public function login(string $email, string $password, ?string $slug, Request $request): array
+    /** @return array{token: string, expires_at: string, remember_me: bool, user: array<string, mixed>} */
+    public function login(string $email, string $password, ?string $slug, Request $request, bool $rememberMe = false): array
     {
         $user = $this->findUser($email, $slug);
         $ctx = ['ip' => $request->ip, 'user_agent' => $request->userAgent(), 'request_id' => $request->requestId];
@@ -59,10 +61,12 @@ final class AuthService
         $this->pdo->prepare('UPDATE users SET failed_login_count = 0, locked_until = NULL, last_login_at = NOW(), password_hash = COALESCE(:h, password_hash) WHERE id = :id')
             ->execute(['id' => $user['id'], 'h' => $rehash]);
 
-        $issued = $this->tokens->issue((int) $user['id'], $ctx['business_id'], $request->ip, $request->userAgent());
-        $this->audit->log('auth.login.success', $ctx + ['new' => ['token_id' => $issued['token_id']]]);
+        $ttlHours = $rememberMe ? self::REMEMBER_TTL_HOURS : self::SESSION_TTL_HOURS;
+        $tokenName = $rememberMe ? 'web-remembered' : 'web';
+        $issued = $this->tokens->issue((int) $user['id'], $ctx['business_id'], $request->ip, $request->userAgent(), $tokenName, $ttlHours);
+        $this->audit->log('auth.login.success', $ctx + ['new' => ['token_id' => $issued['token_id'], 'remember_me' => $rememberMe]]);
 
-        return ['token' => $issued['token'], 'expires_at' => $issued['expires_at'], 'user' => $this->profile((int) $user['id'])];
+        return ['token' => $issued['token'], 'expires_at' => $issued['expires_at'], 'remember_me' => $rememberMe, 'user' => $this->profile((int) $user['id'])];
     }
 
     /** Public, trimmed user profile (never includes hashes, MFA secrets or lockout counters). */

@@ -15,14 +15,15 @@ final class TokenService
     }
 
     /** @return array{token: string, token_id: int, expires_at: string} */
-    public function issue(int $userId, ?int $businessId, ?string $ip, ?string $userAgent, string $name = 'web'): array
+    public function issue(int $userId, ?int $businessId, ?string $ip, ?string $userAgent, string $name = 'web', ?int $ttlHours = null): array
     {
+        $effectiveTtl = max(1, $ttlHours ?? $this->ttlHours);
         $raw = bin2hex(random_bytes(32));
         $stmt = $this->pdo->prepare(
             'INSERT INTO user_tokens (user_id, business_id, token_hash, name, ip_address, user_agent, expires_at)
              VALUES (:u, :b, :h, :n, :ip, :ua, NOW() + INTERVAL :ttl HOUR)'
         );
-        $stmt->execute(['u' => $userId, 'b' => $businessId, 'h' => hash('sha256', $raw), 'n' => $name, 'ip' => $ip, 'ua' => $userAgent, 'ttl' => $this->ttlHours]);
+        $stmt->execute(['u' => $userId, 'b' => $businessId, 'h' => hash('sha256', $raw), 'n' => $name, 'ip' => $ip, 'ua' => $userAgent, 'ttl' => $effectiveTtl]);
         $id = (int) $this->pdo->lastInsertId();
         $expires = $this->pdo->prepare('SELECT expires_at FROM user_tokens WHERE id = :id');
         $expires->execute(['id' => $id]);

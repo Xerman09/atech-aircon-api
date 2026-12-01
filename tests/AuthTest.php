@@ -171,6 +171,26 @@ return [
         assertSame(405, $call('GET', '/v1/auth/login')->status);
         assertSame(404, $call('GET', '/v1/nope')->status);
     },
+    'remember_me switches token lifetime between 12h session and 30-day persistent token' => function () use ($call, $pdo): void {
+        $bad = $call('POST', '/v1/auth/login', ['email' => 'root@atech.test', 'password' => 'Aircon2026pass', 'remember_me' => 'yes']);
+        assertSame(422, $bad->status);
+
+        $short = $call('POST', '/v1/auth/login', ['email' => 'root@atech.test', 'password' => 'Aircon2026pass']);
+        assertSame(200, $short->status);
+        assertSame(false, $short->body['data']['remember_me']);
+        $shortExp = strtotime((string) $short->body['data']['expires_at']);
+        assertTrue($shortExp !== false && ($shortExp - time()) <= (13 * 3600), 'default token TTL <= 13h');
+
+        $long = $call('POST', '/v1/auth/login', ['email' => 'root@atech.test', 'password' => 'Aircon2026pass', 'remember_me' => true]);
+        assertSame(200, $long->status);
+        assertSame(true, $long->body['data']['remember_me']);
+        $longExp = strtotime((string) $long->body['data']['expires_at']);
+        assertTrue($longExp !== false && ($longExp - time()) >= (29 * 86400), 'remember_me token TTL >= 29d');
+
+        $stmt = $pdo->prepare('SELECT name FROM user_tokens WHERE token_hash = :h');
+        $stmt->execute(['h' => hash('sha256', (string) $long->body['data']['token'])]);
+        assertSame('web-remembered', $stmt->fetchColumn());
+    },
     'auth events are written to a verifiable hash-chained audit log' => function () use ($pdo): void {
         $actions = $pdo->query('SELECT DISTINCT action FROM audit_logs')->fetchAll(PDO::FETCH_COLUMN);
         foreach (['auth.login.success', 'auth.login.failed', 'auth.login.blocked', 'auth.logout', 'auth.logout_all'] as $a) {
