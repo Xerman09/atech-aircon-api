@@ -1,6 +1,6 @@
 # ATech Aircon — API System Documentation
 
-**Version:** 0.20.0
+**Version:** 0.21.0
 
 ## Overview
 Vanilla PHP 8.4+ (`strict_types=1`) + MySQL/MariaDB REST API for the ATech Aircon Multi-Tenant Sales & Servicing SaaS Platform. Production: Hostinger, `https://api.aircon.dm3system.com/v1`.
@@ -87,6 +87,8 @@ All responses use `{ success, data, meta, error }`; errors are `{ code, message,
 | PATCH | `/v1/super-admin/businesses/{id}/subscription` | bearer + super_admin | Update `subscription_plan`, `subscription_status`, and optional `subscription_expires_at`; audit logged |
 | GET | `/v1/super-admin/plans` | bearer + super_admin | Configurable plan tiers (`plan_definitions`), live business counts per tier, and module entitlement catalog |
 | PATCH | `/v1/super-admin/plans/{plan}` | bearer + super_admin | Update plan display name, tagline, optional PHP price, max users, custom branding/subdomain flags, and per-module toggles; audit logged |
+| GET | `/v1/super-admin/audit-logs` | bearer + super_admin | Paginated, filterable platform audit event viewer (`q`, `action`, `page`, `per_page`) with actor & business metadata |
+| GET | `/v1/super-admin/system-health` | bearer + super_admin | Runtime diagnostics (`php_version`, `database`, `storage_writable`), active token count, and table totals |
 
 ### Authentication
 - Opaque 256-bit bearer tokens (`Authorization: Bearer <64 hex>`); only `SHA-256(token)` is stored in `user_tokens`. TTL `TOKEN_TTL_HOURS` (default 720). Tokens stop working on revoke, expiry, user deactivation/soft delete, or business suspension/closure.

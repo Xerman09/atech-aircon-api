@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.21.0] - 2026-12-01
+### Added
+- **Phase S6 (API side) — Platform Audit Logs & System Health (`SuperAdminController::auditLogs`, `SuperAdminController::systemHealth`):**
+  - Added `GET /v1/super-admin/audit-logs` with search (`q`), `action` filter, pagination, and actor/business summaries.
+  - Added `GET /v1/super-admin/system-health` reporting runtime checks (`database`, `storage_writable`, PHP/API version, server time) and live record counters.
+  - Added RBAC and integration assertions in `tests/SuperAdminTest.php`.
+
 ## [0.20.0] - 2026-12-01
 ### Added
 - **Phase S3 — Plan Definitions & Module Entitlements (`004_up.sql`/`004_down.sql`, `src/Support/PlanCatalog.php`, `src/Controllers/PlanController.php`):**

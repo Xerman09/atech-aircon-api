@@ -5,6 +5,7 @@ namespace App\Controllers;
 
 use App\Audit\AuditLogger;
 use App\Auth\Guard;
+use App\Config\Env;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\Http\Response;
@@ -29,6 +30,8 @@ final class SuperAdminController
     public function __construct(
         private readonly PDO $pdo,
         private readonly AuditLogger $audit,
+        private readonly string $storageDir = '',
+        private readonly string $version = '',
     ) {
     }
 
@@ -179,6 +182,130 @@ final class SuperAdminController
         Guard::auth($request);
         $id = self::routeId($request->params['id'] ?? '');
         return Response::ok(self::formatBusiness($this->findBusinessOrFail($id)));
+    }
+
+    /** GET /v1/super-admin/audit-logs?q=&action=&page=1&per_page=25 */
+    public function auditLogs(Request $request): Response
+    {
+        Guard::auth($request);
+
+        $q = self::filter($request->query['q'] ?? null, 100);
+        $action = self::filter($request->query['action'] ?? null, 100);
+        $page = self::positiveInt($request->query['page'] ?? '1', 'page', 10000);
+        $perPage = self::positiveInt($request->query['per_page'] ?? '25', 'per_page', self::MAX_PER_PAGE);
+
+        $where = ['1 = 1'];
+        $params = [];
+        if ($q !== null) {
+            $like = '%' . self::escapeLike($q) . '%';
+            $where[] = "(a.action LIKE :q1 ESCAPE '!' OR b.name LIKE :q2 ESCAPE '!' OR b.slug LIKE :q3 ESCAPE '!' OR u.email LIKE :q4 ESCAPE '!' OR a.request_id LIKE :q5 ESCAPE '!')";
+            $params['q1'] = $like;
+            $params['q2'] = $like;
+            $params['q3'] = $like;
+            $params['q4'] = $like;
+            $params['q5'] = $like;
+        }
+        if ($action !== null) {
+            $where[] = 'a.action = :action';
+            $params['action'] = $action;
+        }
+        $whereSql = implode(' AND ', $where);
+
+        $countStmt = $this->pdo->prepare(
+            "SELECT COUNT(*)
+             FROM audit_logs a
+             LEFT JOIN businesses b ON b.id = a.business_id
+             LEFT JOIN users u ON u.id = a.user_id
+             WHERE {$whereSql}"
+        );
+        $countStmt->execute($params);
+        $total = (int) $countStmt->fetchColumn();
+
+        $sql = "SELECT a.id, a.business_id, a.user_id, a.action, a.entity_type, a.entity_id,
+                       a.ip_address, a.request_id, a.created_at,
+                       b.name AS business_name, b.slug AS business_slug,
+                       u.full_name AS actor_name, u.email AS actor_email
+                FROM audit_logs a
+                LEFT JOIN businesses b ON b.id = a.business_id
+                LEFT JOIN users u ON u.id = a.user_id
+                WHERE {$whereSql}
+                ORDER BY a.id DESC
+                LIMIT :limit OFFSET :offset";
+
+        $stmt = $this->pdo->prepare($sql);
+        foreach ($params as $k => $v) {
+            $stmt->bindValue($k, $v);
+        }
+        $stmt->bindValue('limit', $perPage, PDO::PARAM_INT);
+        $stmt->bindValue('offset', ($page - 1) * $perPage, PDO::PARAM_INT);
+        $stmt->execute();
+
+        $items = array_map(static fn (array $r): array => [
+            'id' => (int) $r['id'],
+            'action' => (string) $r['action'],
+            'entity_type' => $r['entity_type'],
+            'entity_id' => $r['entity_id'] !== null ? (int) $r['entity_id'] : null,
+            'business_id' => $r['business_id'] !== null ? (int) $r['business_id'] : null,
+            'business_name' => $r['business_name'],
+            'business_slug' => $r['business_slug'],
+            'actor_name' => $r['actor_name'],
+            'actor_email' => $r['actor_email'],
+            'ip_address' => $r['ip_address'],
+            'request_id' => $r['request_id'],
+            'created_at' => Time::iso($r['created_at']),
+        ], $stmt->fetchAll() ?: []);
+
+        $actionsStmt = $this->pdo->query('SELECT DISTINCT action FROM audit_logs ORDER BY action ASC LIMIT 50');
+        $distinctActions = array_values(array_map('strval', $actionsStmt ? $actionsStmt->fetchAll(PDO::FETCH_COLUMN) : []));
+
+        return Response::ok($items, [
+            'page' => $page,
+            'per_page' => $perPage,
+            'total' => $total,
+            'total_pages' => max(1, (int) ceil($total / $perPage)),
+            'actions' => $distinctActions,
+        ]);
+    }
+
+    /** GET /v1/super-admin/system-health */
+    public function systemHealth(Request $request): Response
+    {
+        Guard::auth($request);
+
+        $dbOk = true;
+        try {
+            $this->pdo->query('SELECT 1')->fetchColumn();
+        } catch (Throwable) {
+            $dbOk = false;
+        }
+
+        $storageWritable = $this->storageDir !== '' && is_dir($this->storageDir) && is_writable($this->storageDir);
+        $counts = $this->pdo->query(
+            "SELECT
+                (SELECT COUNT(*) FROM audit_logs) AS audit_logs,
+                (SELECT COUNT(*) FROM user_tokens WHERE revoked_at IS NULL AND expires_at > NOW()) AS active_sessions,
+                (SELECT COUNT(*) FROM inquiries WHERE is_deleted = 0) AS inquiries,
+                (SELECT COUNT(*) FROM invoices WHERE is_deleted = 0) AS invoices"
+        )->fetch() ?: [];
+
+        return Response::ok([
+            'status' => ($dbOk && $storageWritable) ? 'ok' : 'degraded',
+            'api_version' => $this->version !== '' ? $this->version : '0.21.0',
+            'php_version' => PHP_VERSION,
+            'app_env' => (string) Env::get('APP_ENV', 'development'),
+            'timezone' => 'Asia/Manila',
+            'server_time' => Time::now()->format(DATE_ATOM),
+            'checks' => [
+                'database' => $dbOk,
+                'storage_writable' => $storageWritable,
+            ],
+            'counts' => [
+                'audit_logs' => (int) ($counts['audit_logs'] ?? 0),
+                'active_sessions' => (int) ($counts['active_sessions'] ?? 0),
+                'inquiries' => (int) ($counts['inquiries'] ?? 0),
+                'invoices' => (int) ($counts['invoices'] ?? 0),
+            ],
+        ]);
     }
 
     /** PATCH /v1/super-admin/businesses/{id}/status  { status, reason? } */

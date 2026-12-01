@@ -78,6 +78,8 @@ return [
         assertSame(403, $call('GET', '/v1/super-admin/businesses', null, $tenantAuth)->status, 'tenant list forbidden');
         assertSame(403, $call('PATCH', "/v1/super-admin/businesses/{$bizPending}/status", ['status' => 'active'], $tenantAuth)->status, 'tenant status patch forbidden');
         assertSame(403, $call('PATCH', "/v1/super-admin/businesses/{$bizPending}/subscription", ['subscription_plan' => 'pro', 'subscription_status' => 'active'], $tenantAuth)->status, 'tenant sub patch forbidden');
+        assertSame(403, $call('GET', '/v1/super-admin/audit-logs', null, $tenantAuth)->status, 'tenant audit-logs forbidden');
+        assertSame(403, $call('GET', '/v1/super-admin/system-health', null, $tenantAuth)->status, 'tenant system-health forbidden');
     },
 
     'metrics returns accurate platform counts excluding soft-deleted businesses' => static function () use ($call, $superAuth): void {
@@ -170,6 +172,23 @@ return [
 
         $auditCount = (int) $pdo->query("SELECT COUNT(*) FROM audit_logs WHERE action = 'business.subscription.updated' AND entity_id = {$bizPending}")->fetchColumn();
         assertSame(1, $auditCount, 'audit log should record subscription update');
+    },
+
+    'audit-logs and system-health endpoints enforce auth and return filtered telemetry' => static function () use ($call, $superAuth): void {
+        assertSame(401, $call('GET', '/v1/super-admin/audit-logs')->status);
+        assertSame(401, $call('GET', '/v1/super-admin/system-health')->status);
+
+        $logs = $call('GET', '/v1/super-admin/audit-logs', null, $superAuth, ['action' => 'business.subscription.updated']);
+        assertSame(200, $logs->status);
+        assertSame(1, count($logs->body['data']));
+        assertSame('business.subscription.updated', $logs->body['data'][0]['action']);
+        assertSame('pending-air', $logs->body['data'][0]['business_slug']);
+
+        $health = $call('GET', '/v1/super-admin/system-health', null, $superAuth);
+        assertSame(200, $health->status);
+        assertSame(true, $health->body['data']['checks']['database']);
+        assertSame(true, $health->body['data']['checks']['storage_writable']);
+        assertTrue($health->body['data']['counts']['audit_logs'] >= 1, 'audit_logs count >= 1');
     },
 
     'cleanup super-admin test db' => static function () use ($db): void {

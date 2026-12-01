@@ -233,7 +233,12 @@ final class App
         $r->get('/v1/reports/ar-aging', $lazy($reports, 'arAging'), $tenantAccess);
         $r->get('/v1/reports/financials', $lazy($reports, 'financials'), $tenantAccess);
 
-        $superAdmin = fn (): SuperAdminController => new SuperAdminController($this->pdo(), new AuditLogger($this->pdo()));
+        $superAdmin = fn (): SuperAdminController => new SuperAdminController(
+            $this->pdo(),
+            new AuditLogger($this->pdo()),
+            $this->basePath . '/storage',
+            $version,
+        );
         $plansCtl = fn (): PlanController => new PlanController($this->pdo(), new AuditLogger($this->pdo()));
         $superOnly = [$auth, $roles([Role::SUPER_ADMIN])];
         $r->get('/v1/public/plans', $lazy($plansCtl, 'publicIndex'));
@@ -242,6 +247,8 @@ final class App
         $r->get('/v1/super-admin/businesses/{id}', $lazy($superAdmin, 'showBusiness'), $superOnly);
         $r->patch('/v1/super-admin/businesses/{id}/status', $lazy($superAdmin, 'updateStatus'), $superOnly);
         $r->patch('/v1/super-admin/businesses/{id}/subscription', $lazy($superAdmin, 'updateSubscription'), $superOnly);
+        $r->get('/v1/super-admin/audit-logs', $lazy($superAdmin, 'auditLogs'), $superOnly);
+        $r->get('/v1/super-admin/system-health', $lazy($superAdmin, 'systemHealth'), $superOnly);
         $r->get('/v1/super-admin/plans', $lazy($plansCtl, 'index'), $superOnly);
         $r->patch('/v1/super-admin/plans/{plan}', $lazy($plansCtl, 'update'), $superOnly);
 
