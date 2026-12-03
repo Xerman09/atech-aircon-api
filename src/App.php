@@ -173,66 +173,69 @@ final class App
         $r->post('/v1/public/register', $lazy($registration, 'register'));
         $businessCtl = fn (): BusinessController => new BusinessController($this->pdo(), new AuditLogger($this->pdo()), $uploadRoot, $maxUploadBytes);
 
+        // Plan entitlements (plan_definitions.modules_json): appended after tenant scoping on every module route.
+        $module = fn (string $key): Closure => fn (Request $req) => $this->guard()->module($key)($req);
+        $with = static fn (array $base, Closure $check): array => [...$base, $check];
         $r->get('/v1/business', $lazy($businessCtl, 'current'), [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN, Role::STAFF]), $tenant]);
         $r->patch('/v1/business/storefront', $lazy($businessCtl, 'updateStorefront'), [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN]), $tenant]);
-        $r->post('/v1/business/logo', $lazy($businessCtl, 'uploadLogo'), [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN]), $tenant]);
+        $r->post('/v1/business/logo', $lazy($businessCtl, 'uploadLogo'), [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN]), $tenant, $module('brand_customizer')]);
         $r->get('/v1/public/uploads/{business_id}/{name}.{ext}', $lazy($businessCtl, 'serveUpload'));
 
         $tenantAccess = [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN, Role::STAFF]), $tenant];
         $tenantAdminOnly = [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN]), $tenant];
 
         $inquiries = fn (): InquiryController => new InquiryController($this->pdo(), new AuditLogger($this->pdo()));
-        $r->get('/v1/inquiries', $lazy($inquiries, 'index'), $tenantAccess);
-        $r->patch('/v1/inquiries/{id}/status', $lazy($inquiries, 'updateStatus'), $tenantAccess);
-        $r->post('/v1/inquiries/{id}/convert', $lazy($inquiries, 'convert'), $tenantAccess);
+        $r->get('/v1/inquiries', $lazy($inquiries, 'index'), $with($tenantAccess, $module('inquiry_queue')));
+        $r->patch('/v1/inquiries/{id}/status', $lazy($inquiries, 'updateStatus'), $with($tenantAccess, $module('inquiry_queue')));
+        $r->post('/v1/inquiries/{id}/convert', $lazy($inquiries, 'convert'), $with($tenantAccess, $module('inquiry_queue')));
 
         $customers = fn (): CustomerController => new CustomerController($this->pdo(), new AuditLogger($this->pdo()));
-        $r->get('/v1/customers', $lazy($customers, 'index'), $tenantAccess);
-        $r->get('/v1/customers/{id}', $lazy($customers, 'show'), $tenantAccess);
-        $r->post('/v1/customers', $lazy($customers, 'store'), $tenantAccess);
-        $r->patch('/v1/customers/{id}', $lazy($customers, 'update'), $tenantAccess);
-        $r->delete('/v1/customers/{id}', $lazy($customers, 'destroy'), $tenantAdminOnly);
+        $r->get('/v1/customers', $lazy($customers, 'index'), $with($tenantAccess, $module('customer_crm')));
+        $r->get('/v1/customers/{id}', $lazy($customers, 'show'), $with($tenantAccess, $module('customer_crm')));
+        $r->post('/v1/customers', $lazy($customers, 'store'), $with($tenantAccess, $module('customer_crm')));
+        $r->patch('/v1/customers/{id}', $lazy($customers, 'update'), $with($tenantAccess, $module('customer_crm')));
+        $r->delete('/v1/customers/{id}', $lazy($customers, 'destroy'), $with($tenantAdminOnly, $module('customer_crm')));
 
         $units = fn (): CustomerUnitController => new CustomerUnitController($this->pdo(), new AuditLogger($this->pdo()));
-        $r->get('/v1/customers/{customer_id}/units', $lazy($units, 'index'), $tenantAccess);
-        $r->post('/v1/customers/{customer_id}/units', $lazy($units, 'store'), $tenantAccess);
-        $r->get('/v1/units/{id}', $lazy($units, 'show'), $tenantAccess);
-        $r->patch('/v1/units/{id}', $lazy($units, 'update'), $tenantAccess);
-        $r->delete('/v1/units/{id}', $lazy($units, 'destroy'), $tenantAdminOnly);
+        $r->get('/v1/customers/{customer_id}/units', $lazy($units, 'index'), $with($tenantAccess, $module('ac_registry')));
+        $r->post('/v1/customers/{customer_id}/units', $lazy($units, 'store'), $with($tenantAccess, $module('ac_registry')));
+        $r->get('/v1/units/{id}', $lazy($units, 'show'), $with($tenantAccess, $module('ac_registry')));
+        $r->patch('/v1/units/{id}', $lazy($units, 'update'), $with($tenantAccess, $module('ac_registry')));
+        $r->delete('/v1/units/{id}', $lazy($units, 'destroy'), $with($tenantAdminOnly, $module('ac_registry')));
 
         $services = fn (): ServiceLogController => new ServiceLogController($this->pdo(), new AuditLogger($this->pdo()));
-        $r->get('/v1/service-logs', $lazy($services, 'index'), $tenantAccess);
-        $r->get('/v1/units/{unit_id}/service-logs', $lazy($services, 'unitLogs'), $tenantAccess);
-        $r->post('/v1/units/{unit_id}/service-logs', $lazy($services, 'store'), $tenantAccess);
-        $r->patch('/v1/service-logs/{id}', $lazy($services, 'update'), $tenantAccess);
-        $r->delete('/v1/service-logs/{id}', $lazy($services, 'destroy'), $tenantAdminOnly);
+        $r->get('/v1/service-logs', $lazy($services, 'index'), $with($tenantAccess, $module('service_history')));
+        $r->get('/v1/units/{unit_id}/service-logs', $lazy($services, 'unitLogs'), $with($tenantAccess, $module('service_history')));
+        $r->post('/v1/units/{unit_id}/service-logs', $lazy($services, 'store'), $with($tenantAccess, $module('service_history')));
+        $r->patch('/v1/service-logs/{id}', $lazy($services, 'update'), $with($tenantAccess, $module('service_history')));
+        $r->delete('/v1/service-logs/{id}', $lazy($services, 'destroy'), $with($tenantAdminOnly, $module('service_history')));
 
         $invoices = fn (): InvoiceController => new InvoiceController($this->pdo(), new AuditLogger($this->pdo()));
-        $r->get('/v1/invoices', $lazy($invoices, 'index'), $tenantAccess);
-        $r->get('/v1/invoices/{id}', $lazy($invoices, 'show'), $tenantAccess);
-        $r->post('/v1/invoices', $lazy($invoices, 'store'), $tenantAccess);
-        $r->patch('/v1/invoices/{id}/status', $lazy($invoices, 'updateStatus'), $tenantAccess);
+        $r->get('/v1/invoices', $lazy($invoices, 'index'), $with($tenantAccess, $module('invoicing')));
+        $r->get('/v1/invoices/{id}', $lazy($invoices, 'show'), $with($tenantAccess, $module('invoicing')));
+        $r->post('/v1/invoices', $lazy($invoices, 'store'), $with($tenantAccess, $module('invoicing')));
+        $r->patch('/v1/invoices/{id}/status', $lazy($invoices, 'updateStatus'), $with($tenantAccess, $module('invoicing')));
 
         $payments = fn (): PaymentController => new PaymentController($this->pdo(), new AuditLogger($this->pdo()));
-        $r->get('/v1/payments', $lazy($payments, 'index'), $tenantAccess);
-        $r->get('/v1/invoices/{invoice_id}/payments', $lazy($payments, 'invoicePayments'), $tenantAccess);
-        $r->post('/v1/invoices/{invoice_id}/payments', $lazy($payments, 'store'), $tenantAccess);
+        $r->get('/v1/payments', $lazy($payments, 'index'), $with($tenantAccess, $module('ar_payments')));
+        $r->get('/v1/invoices/{invoice_id}/payments', $lazy($payments, 'invoicePayments'), $with($tenantAccess, $module('ar_payments')));
+        $r->post('/v1/invoices/{invoice_id}/payments', $lazy($payments, 'store'), $with($tenantAccess, $module('ar_payments')));
 
         $expenses = fn (): ExpenseController => new ExpenseController($this->pdo(), new AuditLogger($this->pdo()), $uploadRoot, $maxUploadBytes);
-        $r->get('/v1/expenses', $lazy($expenses, 'index'), $tenantAccess);
-        $r->get('/v1/expenses/{id}', $lazy($expenses, 'show'), $tenantAccess);
-        $r->post('/v1/expenses', $lazy($expenses, 'store'), $tenantAccess);
-        $r->patch('/v1/expenses/{id}', $lazy($expenses, 'update'), $tenantAccess);
-        $r->delete('/v1/expenses/{id}', $lazy($expenses, 'destroy'), $tenantAdminOnly);
-        $r->get('/v1/expenses/{id}/receipt', $lazy($expenses, 'serveReceipt'), $tenantAccess);
-        $r->post('/v1/expenses/{id}/receipt', $lazy($expenses, 'uploadReceipt'), $tenantAccess);
+        $r->get('/v1/expenses', $lazy($expenses, 'index'), $with($tenantAccess, $module('expense_tracker')));
+        $r->get('/v1/expenses/{id}', $lazy($expenses, 'show'), $with($tenantAccess, $module('expense_tracker')));
+        $r->post('/v1/expenses', $lazy($expenses, 'store'), $with($tenantAccess, $module('expense_tracker')));
+        $r->patch('/v1/expenses/{id}', $lazy($expenses, 'update'), $with($tenantAccess, $module('expense_tracker')));
+        $r->delete('/v1/expenses/{id}', $lazy($expenses, 'destroy'), $with($tenantAdminOnly, $module('expense_tracker')));
+        $r->get('/v1/expenses/{id}/receipt', $lazy($expenses, 'serveReceipt'), $with($tenantAccess, $module('expense_tracker')));
+        $r->post('/v1/expenses/{id}/receipt', $lazy($expenses, 'uploadReceipt'), $with($tenantAccess, $module('expense_tracker')));
 
         $dashboard = fn (): DashboardController => new DashboardController($this->pdo());
         $r->get('/v1/dashboard', $lazy($dashboard, 'show'), $tenantAccess);
 
         $reports = fn (): ReportController => new ReportController($this->pdo());
-        $r->get('/v1/reports/ar-aging', $lazy($reports, 'arAging'), $tenantAccess);
-        $r->get('/v1/reports/financials', $lazy($reports, 'financials'), $tenantAccess);
+        $r->get('/v1/reports/ar-aging', $lazy($reports, 'arAging'), $with($tenantAccess, $module('financial_reports')));
+        $r->get('/v1/reports/financials', $lazy($reports, 'financials'), $with($tenantAccess, $module('financial_reports')));
 
         $superAdmin = fn (): SuperAdminController => new SuperAdminController(
             $this->pdo(),

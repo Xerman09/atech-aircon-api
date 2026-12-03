@@ -5,6 +5,7 @@ namespace App\Auth;
 
 use App\Http\HttpException;
 use App\Http\Request;
+use App\Support\PlanCatalog;
 use PDO;
 
 /**
@@ -61,6 +62,24 @@ final class Guard
                 throw HttpException::notFound('Business not found.');
             }
             $request->attributes['business_id'] = (int) $header;
+        };
+    }
+
+    /**
+     * Plan entitlement check; must run after tenant(). Returns 403 `module_not_in_plan` when the business's
+     * subscription plan has `$module` switched off. Super admins acting on a tenant are not restricted.
+     */
+    public function module(string $module): callable
+    {
+        PlanCatalog::assertKnownModule($module);
+        return function (Request $request) use ($module): void {
+            if (self::auth($request)->isSuperAdmin()) {
+                return;
+            }
+            $modules = PlanCatalog::modulesForBusiness($this->pdo, self::businessId($request));
+            if (($modules[$module] ?? false) !== true) {
+                throw new HttpException(403, 'module_not_in_plan', 'This feature is not included in your current plan. Upgrade your plan to use it.', ['module' => $module]);
+            }
         };
     }
 

@@ -16,3 +16,8 @@
 | 2026-11-30 | Note | Dev DB must be migrated after pulling (`php bin/migrate.php up`); E2E registration returned 500 until migration 003 was applied. | Consider a startup check in `/v1/health` that reports pending migrations. |
 | 2026-11-30 | Note | `php -S` serves one connection at a time. | Local E2E runs with one worker; production (Hostinger Apache/LiteSpeed) is unaffected. |
 | 2026-11-30 | Open | Turnstile keys not provisioned. | Create a Turnstile widget for the production domains; set `TURNSTILE_SECRET_KEY` (api) and `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (marketing-site). |
+| 2026-12-03 | Fixed | Invoice void raced payment posting (no lock), leaving a voided invoice with money on it. | 0.23.0: status changes lock the invoice row; regression test reproduces the race. |
+| 2026-12-03 | Fixed | Subscription payment retry with the same Idempotency-Key returned 409/500 instead of the original result. | 0.23.0: idempotent replay. |
+| 2026-12-03 | Fixed | Plan module entitlements were never enforced. | 0.23.0: `Guard::module()` on tenant routes. Dashboard stays open on all plans by design. |
+| 2026-12-03 | Open | Remaining review nits: X-Forwarded-For based visitor IP in tenant-app BFF, cross-invoice payment key race returns 500, accrual gross sales includes tax while the item mix excludes it, registration logo orphaned on rollback, Router does not regex-escape literal route characters. | Low risk; see review notes. |
+| 2026-12-03 | Note | `public_storefront` and `subdomain_routing` modules are not enforced yet (every seeded plan enables the storefront; subdomain routing is decided in tenant-app routing). | Enforce when plans start differing on them. |

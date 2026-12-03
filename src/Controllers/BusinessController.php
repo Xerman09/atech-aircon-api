@@ -9,6 +9,7 @@ use App\Http\HttpException;
 use App\Http\Request;
 use App\Http\Response;
 use App\Support\Input;
+use App\Support\PlanCatalog;
 use App\Support\StorefrontSettings;
 use App\Support\Time;
 use DateTimeZone;
@@ -62,6 +63,15 @@ final class BusinessController
         $accentColor = array_key_exists('accent_color', $body)
             ? self::validateHexColor($body['accent_color'], 'accent_color', $in)
             : $existing['accent_color'];
+
+        // Brand colours are part of the Brand Customizer module; contact details and catalog stay editable on every plan.
+        $colorsChanged = $primaryColor !== $existing['primary_color'] || $accentColor !== $existing['accent_color'];
+        if ($colorsChanged && !$ctx->isSuperAdmin()) {
+            $modules = PlanCatalog::modulesForBusiness($this->pdo, $businessId);
+            if (($modules['brand_customizer'] ?? false) !== true) {
+                throw new HttpException(403, 'module_not_in_plan', 'Custom brand colours are not included in your current plan. Upgrade your plan to use them.', ['module' => 'brand_customizer']);
+            }
+        }
 
         $timezone = (string) $existing['timezone'];
         if (array_key_exists('timezone', $body)) {
@@ -288,6 +298,7 @@ final class BusinessController
         $row['coverage_areas'] = $storefront['coverage_areas'];
         $row['service_rates'] = $storefront['service_rates'];
         $row['ac_catalog'] = $storefront['ac_catalog'];
+        $row['modules'] = PlanCatalog::modulesForBusiness($this->pdo, $businessId);
         return $row;
     }
 

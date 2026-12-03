@@ -1,6 +1,6 @@
 # ATech Aircon — API System Documentation
 
-**Version:** 0.22.0
+**Version:** 0.23.0
 
 ## Overview
 Vanilla PHP 8.4+ (`strict_types=1`) + MySQL/MariaDB REST API for the ATech Aircon Multi-Tenant Sales & Servicing SaaS Platform. Production: Hostinger, `https://api.aircon.dm3system.com/v1`.
@@ -91,7 +91,27 @@ All responses use `{ success, data, meta, error }`; errors are `{ code, message,
 | GET | `/v1/super-admin/system-health` | bearer + super_admin | Runtime diagnostics (`php_version`, `database`, `storage_writable`), active token count, and table totals |
 | GET | `/v1/super-admin/subscription-billing` | bearer + super_admin | Subscription fee profit summary, monthly profit logs, unpaid/overdue client business ranking, billing invoices, and collected payment logs |
 | POST | `/v1/super-admin/subscription-invoices` | bearer + super_admin | Issue a platform SaaS subscription fee invoice for a client business; audit logged |
-| POST | `/v1/super-admin/subscription-invoices/{id}/payments` | bearer + super_admin | Record partial/full subscription fee payment idempotently, updating invoice balance and extending paid business entitlement |
+| POST | `/v1/super-admin/subscription-invoices/{id}/payments` | bearer + super_admin | Record partial/full subscription fee payment idempotently, updating invoice balance and extending paid business entitlement. A retry with the same `Idempotency-Key` replays the original payment (200, `meta.idempotent_replay: true`); the same key on a different invoice is 409 `idempotency_key_conflict`. |
+
+### Plan module entitlements (enforced since 0.23.0)
+`Guard::module($key)` runs after tenant scoping and returns 403 `module_not_in_plan` (with `details.module`) when the business's `subscription_plan` row in `plan_definitions` switches the module off. Super admins acting on a tenant are exempt. A plan with no active definition row gets every module, so a missing seed never locks a tenant out.
+
+| Module | Routes |
+| :--- | :--- |
+| `inquiry_queue` | `/v1/inquiries*` |
+| `customer_crm` | `/v1/customers`, `/v1/customers/{id}` |
+| `ac_registry` | `/v1/customers/{id}/units`, `/v1/units/{id}` |
+| `service_history` | `/v1/service-logs*`, `/v1/units/{id}/service-logs` |
+| `invoicing` | `/v1/invoices`, `/v1/invoices/{id}`, `/v1/invoices/{id}/status` |
+| `ar_payments` | `/v1/payments`, `/v1/invoices/{id}/payments` |
+| `expense_tracker` | `/v1/expenses*` |
+| `financial_reports` | `/v1/reports/*` |
+| `brand_customizer` | `POST /v1/business/logo`; changing `primary_color` / `accent_color` via `PATCH /v1/business/storefront` |
+
+`/v1/dashboard`, `/v1/business` and contact/catalog fields of the storefront stay open on every plan. `GET /v1/business` returns `modules` so the tenant app can hide locked modules.
+
+### Invoice status changes lock the invoice
+`PATCH /v1/invoices/{id}/status` runs in a transaction with `SELECT ... FOR UPDATE` on the invoice (the same lock payment posting takes), so a void can never overwrite a payment that commits concurrently. Voiding an already-void invoice is now a 422.
 
 ### Authentication
 - Opaque 256-bit bearer tokens (`Authorization: Bearer <64 hex>`); only `SHA-256(token)` is stored in `user_tokens`. TTL `TOKEN_TTL_HOURS` (default 720). Tokens stop working on revoke, expiry, user deactivation/soft delete, or business suspension/closure.

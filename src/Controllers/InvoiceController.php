@@ -356,43 +356,69 @@ final class InvoiceController
         $reason = $in->string('reason', false, 255);
         $in->validate();
 
-        if ($nextStatus === 'issued') {
-            if ($existing['status'] !== 'draft') {
-                throw HttpException::validation(['status' => 'Only draft invoices can be issued.']);
-            }
-            $this->pdo->prepare(
-                "UPDATE invoices SET status = 'issued', issued_at = COALESCE(issued_at, NOW()), updated_by = :actor
-                 WHERE business_id = :business_id AND id = :id AND is_deleted = 0"
-            )->execute(['actor' => $ctx->userId, 'business_id' => $businessId, 'id' => $id]);
-        } elseif ($nextStatus === 'void') {
-            if (!in_array($ctx->role, [Role::SUPER_ADMIN, Role::BUSINESS_ADMIN], true)) {
-                throw HttpException::forbidden('Only business administrators can void an invoice.');
-            }
-            if ((float) $existing['amount_paid'] > 0) {
-                throw HttpException::validation(['status' => 'Invoices with posted payments cannot be voided.']);
-            }
-            $this->pdo->prepare(
-                "UPDATE invoices
-                 SET status = 'void',
-                     balance_due = 0.00,
-                     voided_at = NOW(),
-                     void_reason = :reason,
-                     updated_by = :actor
-                 WHERE business_id = :business_id AND id = :id AND is_deleted = 0"
-            )->execute(['reason' => $reason, 'actor' => $ctx->userId, 'business_id' => $businessId, 'id' => $id]);
+        if ($nextStatus === 'void' && !in_array($ctx->role, [Role::SUPER_ADMIN, Role::BUSINESS_ADMIN], true)) {
+            throw HttpException::forbidden('Only business administrators can void an invoice.');
         }
 
-        $this->audit->log('invoice.status.updated', [
-            'business_id' => $businessId,
-            'user_id' => $ctx->userId,
-            'entity_type' => 'invoice',
-            'entity_id' => $id,
-            'old' => ['status' => $existing['status'], 'balance_due' => (float) $existing['balance_due']],
-            'new' => ['status' => $nextStatus, 'void_reason' => $reason],
-            'ip' => $request->ip,
-            'user_agent' => $request->userAgent(),
-            'request_id' => $request->requestId,
-        ]);
+        // Lock the invoice row (same lock PaymentController::store takes) so a payment cannot commit
+        // between the status/amount check and the update; checks below use the locked, current row.
+        $this->pdo->beginTransaction();
+        try {
+            $lock = $this->pdo->prepare(
+                'SELECT status, amount_paid, balance_due FROM invoices
+                 WHERE business_id = :business_id AND id = :id AND is_deleted = 0
+                 LIMIT 1 FOR UPDATE'
+            );
+            $lock->execute(['business_id' => $businessId, 'id' => $id]);
+            $current = $lock->fetch();
+            if ($current === false) {
+                throw HttpException::notFound('Invoice not found.');
+            }
+
+            if ($nextStatus === 'issued') {
+                if ($current['status'] !== 'draft') {
+                    throw HttpException::validation(['status' => 'Only draft invoices can be issued.']);
+                }
+                $this->pdo->prepare(
+                    "UPDATE invoices SET status = 'issued', issued_at = COALESCE(issued_at, NOW()), updated_by = :actor
+                     WHERE business_id = :business_id AND id = :id AND is_deleted = 0 AND status = 'draft'"
+                )->execute(['actor' => $ctx->userId, 'business_id' => $businessId, 'id' => $id]);
+            } elseif ($nextStatus === 'void') {
+                if ($current['status'] === 'void') {
+                    throw HttpException::validation(['status' => 'This invoice is already void.']);
+                }
+                if ((float) $current['amount_paid'] > 0) {
+                    throw HttpException::validation(['status' => 'Invoices with posted payments cannot be voided.']);
+                }
+                $this->pdo->prepare(
+                    "UPDATE invoices
+                     SET status = 'void',
+                         balance_due = 0.00,
+                         voided_at = NOW(),
+                         void_reason = :reason,
+                         updated_by = :actor
+                     WHERE business_id = :business_id AND id = :id AND is_deleted = 0 AND amount_paid = 0"
+                )->execute(['reason' => $reason, 'actor' => $ctx->userId, 'business_id' => $businessId, 'id' => $id]);
+            }
+
+            $this->audit->log('invoice.status.updated', [
+                'business_id' => $businessId,
+                'user_id' => $ctx->userId,
+                'entity_type' => 'invoice',
+                'entity_id' => $id,
+                'old' => ['status' => $current['status'], 'balance_due' => (float) $current['balance_due']],
+                'new' => ['status' => $nextStatus, 'void_reason' => $reason],
+                'ip' => $request->ip,
+                'user_agent' => $request->userAgent(),
+                'request_id' => $request->requestId,
+            ]);
+            $this->pdo->commit();
+        } catch (Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
 
         return Response::ok($this->fetchFullInvoice($businessId, $id));
     }

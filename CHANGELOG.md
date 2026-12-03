@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.23.0] - 2026-12-03
+### Fixed (code review 2026-12-03)
+- Invoice void could wipe a concurrently posted payment: `InvoiceController::updateStatus` read `amount_paid` without a lock and voided unconditionally. Status changes now run in a transaction with `SELECT ... FOR UPDATE` and conditional updates (`amount_paid = 0`, `status = 'draft'`); voiding an already-void invoice returns 422.
+- Subscription payment retries returned 409 (and a concurrent duplicate returned 500) instead of the original result. `POST /v1/super-admin/subscription-invoices/{id}/payments` now replays the stored payment for a repeated `Idempotency-Key` (200, `meta.idempotent_replay`), re-checks under the invoice lock, maps unique-key races to a replay, and returns 409 `idempotency_key_conflict` when the key belongs to another invoice.
+- Plan module entitlements were configurable but never enforced. Added `Guard::module()` / `PlanCatalog::modulesForBusiness()` and wired them on every tenant module route; brand colours and logo require `brand_customizer`; `GET /v1/business` returns `modules`.
+
+### Tests
+- `ReviewFixesTest` (10 tests): void vs in-flight payment race reproduced with a child process (`tests/fixtures/void_invoice.php`; fails on the old code), double void, Free-plan 403s per module, included modules stay open, brand colour gate, live plan toggling, super admin exemption, missing plan definition.
+- `SubscriptionBillingTest` now asserts idempotent replay and cross-invoice key conflict.
+- Tests that exercise paid modules seed their businesses on the `pro` plan (the schema default is `free`). 136 passing.
+
+### Changed
+- `composer.json` version re-synced with `VERSION` (it had been left at 0.6.0 since that release).
+
 ## [0.22.0] - 2026-12-02
 ### Added
 - Migration `005_up.sql` / `005_down.sql`: persistent `subscription_invoices` and `subscription_payments` tables for tracking SaaS subscription fee billing, profit collection logs, and client unpaid balances.

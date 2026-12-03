@@ -14,6 +14,7 @@ use App\Support\Time;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
+use PDOException;
 use Throwable;
 
 /**
@@ -402,20 +403,30 @@ final class SubscriptionBillingController
 
         $today = Time::now()->format('Y-m-d');
 
+        // A retried request (same Idempotency-Key) gets the original result back instead of an error.
+        $replay = $this->replayPayment($idempotencyKey, $invoiceId, $today);
+        if ($replay !== null) {
+            return $replay;
+        }
+
         try {
             $this->pdo->beginTransaction();
-
-            $dupStmt = $this->pdo->prepare('SELECT id FROM subscription_payments WHERE idempotency_key = :ik LIMIT 1');
-            $dupStmt->execute(['ik' => $idempotencyKey]);
-            if ($dupStmt->fetchColumn() !== false) {
-                throw new HttpException(409, 'duplicate_payment', 'This subscription payment request has already been processed.');
-            }
 
             $invStmt = $this->pdo->prepare('SELECT * FROM subscription_invoices WHERE id = :id AND is_deleted = 0 LIMIT 1 FOR UPDATE');
             $invStmt->execute(['id' => $invoiceId]);
             $inv = $invStmt->fetch();
             if ($inv === false) {
                 throw HttpException::notFound('Subscription invoice not found.');
+            }
+
+            // Re-check under the invoice lock: a concurrent request with the same key may have just committed.
+            // This is the first consistent read in the transaction, so it sees that commit.
+            $dupStmt = $this->pdo->prepare('SELECT id FROM subscription_payments WHERE idempotency_key = :ik LIMIT 1');
+            $dupStmt->execute(['ik' => $idempotencyKey]);
+            if ($dupStmt->fetchColumn() !== false) {
+                $this->pdo->rollBack();
+                return $this->replayPayment($idempotencyKey, $invoiceId, $today)
+                    ?? throw new HttpException(409, 'idempotency_key_conflict', 'This Idempotency-Key was already used.');
             }
             if ($inv['status'] === 'void') {
                 throw HttpException::validation(['_form' => 'Cannot record payment on a voided subscription invoice.']);
@@ -496,6 +507,13 @@ final class SubscriptionBillingController
             if ($this->pdo->inTransaction()) {
                 $this->pdo->rollBack();
             }
+            // Same key committed by a concurrent request on another invoice row: unique index uk_sub_payments_idempotency.
+            if ($e instanceof PDOException && $e->getCode() === '23000' && str_contains($e->getMessage(), 'uk_sub_payments_idempotency')) {
+                $replay = $this->replayPayment($idempotencyKey, $invoiceId, $today);
+                if ($replay !== null) {
+                    return $replay;
+                }
+            }
             throw $e;
         }
 
@@ -514,6 +532,36 @@ final class SubscriptionBillingController
             'balance_due' => $newBalance,
             'as_of' => $today,
         ], null, 201);
+    }
+
+    /**
+     * Idempotent replay: if a payment with this key exists, return it (200, meta.idempotent_replay = true).
+     * A key already used for a different invoice is a client error (409).
+     */
+    private function replayPayment(string $idempotencyKey, int $invoiceId, string $today): ?Response
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT sp.*, si.invoice_number, si.plan_key, si.status AS invoice_status, si.balance_due AS invoice_balance_due,
+                    b.name AS business_name, b.slug AS business_slug
+             FROM subscription_payments sp
+             INNER JOIN subscription_invoices si ON si.id = sp.subscription_invoice_id
+             INNER JOIN businesses b ON b.id = sp.business_id
+             WHERE sp.idempotency_key = :ik LIMIT 1'
+        );
+        $stmt->execute(['ik' => $idempotencyKey]);
+        $row = $stmt->fetch();
+        if ($row === false) {
+            return null;
+        }
+        if ((int) $row['subscription_invoice_id'] !== $invoiceId) {
+            throw new HttpException(409, 'idempotency_key_conflict', 'This Idempotency-Key was already used for a different subscription invoice.');
+        }
+        return Response::ok([
+            'payment' => self::formatPayment($row),
+            'invoice_status' => (string) $row['invoice_status'],
+            'balance_due' => (float) $row['invoice_balance_due'],
+            'as_of' => $today,
+        ], ['idempotent_replay' => true], 200);
     }
 
     /** @param array<string, mixed> $r @return array<string, mixed> */

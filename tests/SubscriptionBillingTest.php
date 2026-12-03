@@ -95,13 +95,29 @@ return [
         assertSame('partially_paid', $payPart->body['data']['invoice_status']);
         assertSame(499.0, (float) $payPart->body['data']['balance_due']);
 
+        // A retry with the same key replays the original payment instead of failing or double-posting.
         $dup = $call('POST', "/v1/super-admin/subscription-invoices/{$inv2Id}/payments", [
             'payment_date' => '2026-12-01',
             'amount' => 500.00,
             'method' => 'gcash',
             'idempotency_key' => 'idem-sub-001',
         ], $superAuth);
-        assertSame(409, $dup->status);
+        assertSame(200, $dup->status);
+        assertSame(true, $dup->body['meta']['idempotent_replay'] ?? null);
+        assertSame($payPart->body['data']['payment']['id'], $dup->body['data']['payment']['id']);
+        assertSame(499.0, (float) $dup->body['data']['balance_due']);
+        $paidCount = (int) $pdo->query("SELECT COUNT(*) FROM subscription_payments WHERE subscription_invoice_id = {$inv2Id}")->fetchColumn();
+        assertSame(1, $paidCount, 'retry double-posted');
+
+        // The same key on a different invoice is a client error.
+        $reuse = $call('POST', "/v1/super-admin/subscription-invoices/{$inv1Id}/payments", [
+            'payment_date' => '2026-12-01',
+            'amount' => 100.00,
+            'method' => 'gcash',
+            'idempotency_key' => 'idem-sub-001',
+        ], $superAuth);
+        assertSame(409, $reuse->status);
+        assertSame('idempotency_key_conflict', $reuse->body['error']['code']);
 
         // Full payoff on Shop One activates subscription and updates collected profit logs
         $payFull = $call('POST', "/v1/super-admin/subscription-invoices/{$inv1Id}/payments", [

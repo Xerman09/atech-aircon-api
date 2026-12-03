@@ -101,6 +101,39 @@ final class PlanCatalog
     }
 
     /**
+     * Module entitlements of a business, from its subscription plan's row in plan_definitions.
+     * A business whose plan has no (active) definition gets every module, so a missing seed row never
+     * locks a tenant out; a definition that switches a module off is always enforced.
+     *
+     * @return array<string, bool>
+     */
+    public static function modulesForBusiness(\PDO $pdo, int $businessId): array
+    {
+        $stmt = $pdo->prepare(
+            'SELECT p.modules_json
+             FROM businesses b
+             LEFT JOIN plan_definitions p ON p.plan_key = b.subscription_plan AND p.is_deleted = 0 AND p.is_active = 1
+             WHERE b.id = :id AND b.is_deleted = 0
+             LIMIT 1'
+        );
+        $stmt->execute(['id' => $businessId]);
+        $json = $stmt->fetchColumn();
+        if (!is_string($json) || $json === '') {
+            return array_fill_keys(self::moduleKeys(), true);
+        }
+        $decoded = json_decode($json, true);
+        return self::normalizeModules(is_array($decoded) ? $decoded : []);
+    }
+
+    /** @throws \InvalidArgumentException for an unknown module key (programming error in route wiring) */
+    public static function assertKnownModule(string $module): void
+    {
+        if (!in_array($module, self::moduleKeys(), true)) {
+            throw new \InvalidArgumentException("Unknown plan module: {$module}");
+        }
+    }
+
+    /**
      * Normalize stored or incoming modules map against the canonical module catalog.
      *
      * @param array<string, mixed> $raw
