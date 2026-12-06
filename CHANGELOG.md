@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.24.0] - 2026-12-06
+### Added
+- Subscription payment reminders for the super admin: `GET /v1/super-admin/subscription-reminders/due-soon`, `POST /v1/super-admin/subscription-invoices/{id}/reminders` and `POST /v1/super-admin/subscription-reminders/send-due-soon`.
+- `subscription_reminders` table (migration 006 up/down) logging every sent or failed reminder.
+- Mail layer without Composer dependencies: `App\Mail\SmtpMailer` (implicit TLS, STARTTLS, AUTH LOGIN, verified certificates), `LogMailer` (writes `.eml` files for local previews), `DisabledMailer`, `MailerFactory` and `MailMessage` (multipart text + HTML, UTF-8 subjects, rejects header injection).
+- `App\Billing\ReminderEmail` (due soon / due today / overdue wording, peso formatting, escaped HTML, RA 10173 service-message footer) and `SubscriptionReminderService`.
+- `bin/send-subscription-reminders.php` daily cron job (offsets from `REMINDER_DAYS_BEFORE` / `REMINDER_DAYS_AFTER`, at most one reminder per invoice per day).
+- New settings in `.env.example`: `MAIL_*`, `BILLING_SUPPORT_EMAIL`, `SUBSCRIPTION_PAYMENT_INSTRUCTIONS`, `TENANT_APP_URL`, `REMINDER_DAYS_*`.
+
+### Tests
+- `SubscriptionReminderTest` (11 tests): access control, due-soon window and recipients, send + `.eml` content + HTML escaping + audit without emails, 10-minute resend block, settled / no-contact / unknown invoices, SMTP failure logged as 502, remind-all once per day, scheduled offsets and safe re-runs, email wording, header injection, SMTP conversation against a fake server (including rejected credentials), production refusing the log driver. Schema and registration tests updated for migration 006. 147 passing.
+
 ## [0.23.0] - 2026-12-03
 ### Fixed (code review 2026-12-03)
 - Invoice void could wipe a concurrently posted payment: `InvoiceController::updateStatus` read `amount_paid` without a lock and voided unconditionally. Status changes now run in a transaction with `SELECT ... FOR UPDATE` and conditional updates (`amount_paid = 0`, `status = 'draft'`); voiding an already-void invoice returns 422.

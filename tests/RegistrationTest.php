@@ -212,10 +212,10 @@ return [
         }
     },
     'migration 003 rolls back cleanly' => function () use ($db): void {
-        assertSame(['005', '004', '003'], $db['migrator']->down(3));
+        assertSame(['006', '005', '004', '003'], $db['migrator']->down(4));
         $cols = $db['pdo']->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME LIKE 'terms_%'")->fetchColumn();
         assertSame(0, (int) $cols);
-        assertSame(['003', '004', '005'], $db['migrator']->up());
+        assertSame(['003', '004', '005', '006'], $db['migrator']->up());
     },
     'cleanup test database' => function () use ($db): void {
         dropTestDb($db);

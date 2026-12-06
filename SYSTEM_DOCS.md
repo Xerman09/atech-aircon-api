@@ -1,6 +1,6 @@
 # ATech Aircon — API System Documentation
 
-**Version:** 0.23.0
+**Version:** 0.24.0
 
 ## Overview
 Vanilla PHP 8.4+ (`strict_types=1`) + MySQL/MariaDB REST API for the ATech Aircon Multi-Tenant Sales & Servicing SaaS Platform. Production: Hostinger, `https://api.aircon.dm3system.com/v1`.
@@ -91,6 +91,9 @@ All responses use `{ success, data, meta, error }`; errors are `{ code, message,
 | GET | `/v1/super-admin/system-health` | bearer + super_admin | Runtime diagnostics (`php_version`, `database`, `storage_writable`), active token count, and table totals |
 | GET | `/v1/super-admin/subscription-billing` | bearer + super_admin | Subscription fee profit summary, monthly profit logs, unpaid/overdue client business ranking, billing invoices, and collected payment logs |
 | POST | `/v1/super-admin/subscription-invoices` | bearer + super_admin | Issue a platform SaaS subscription fee invoice for a client business; audit logged |
+| GET | `/v1/super-admin/subscription-reminders/due-soon?days=7` | bearer + super_admin | Open subscription invoices due between today and today + `days` (1-60), soonest first, with recipient emails (active business admins, then the business contact email), `days_until_due`, `reminder_count`, `last_reminded_at` and the last attempt's status/error. `meta.mail_driver` shows which mail driver is active. Max 100 rows. |
+| POST | `/v1/super-admin/subscription-invoices/{id}/reminders` | bearer + super_admin | Email a payment reminder for one invoice now (201). 409 `reminder_recently_sent` within 10 minutes of the last successful send, 422 `invoice_settled` / `no_recipient_email`, 502 `mail_delivery_failed` (attempt still logged). Rate limit 60 sends per super admin per hour; audit logged without email addresses. |
+| POST | `/v1/super-admin/subscription-reminders/send-due-soon` | bearer + super_admin | `{ days }`: remind every invoice in the due-soon window that has not had a reminder today; returns `sent`, `failed`, `skipped` and per-invoice results. |
 | POST | `/v1/super-admin/subscription-invoices/{id}/payments` | bearer + super_admin | Record partial/full subscription fee payment idempotently, updating invoice balance and extending paid business entitlement. A retry with the same `Idempotency-Key` replays the original payment (200, `meta.idempotent_replay: true`); the same key on a different invoice is 409 `idempotency_key_conflict`. |
 
 ### Plan module entitlements (enforced since 0.23.0)
@@ -109,6 +112,14 @@ All responses use `{ success, data, meta, error }`; errors are `{ code, message,
 | `brand_customizer` | `POST /v1/business/logo`; changing `primary_color` / `accent_color` via `PATCH /v1/business/storefront` |
 
 `/v1/dashboard`, `/v1/business` and contact/catalog fields of the storefront stay open on every plan. `GET /v1/business` returns `modules` so the tenant app can hide locked modules.
+
+### Subscription payment reminders (0.24.0)
+
+- **Who gets the email:** every active `business_admin` of the business plus `businesses.email`, de-duplicated, at most 5 addresses. Replies go to `BILLING_SUPPORT_EMAIL`.
+- **Wording by timing:** "due in N days" before the due date, "due today" on it, "N days past due" after it. Amounts are formatted as pesos (`₱1,999.00`), dates as `Dec 11, 2026`. The email includes `SUBSCRIPTION_PAYMENT_INSTRUCTIONS` (use a literal `\n` for line breaks) and a link to the tenant workspace when `TENANT_APP_URL` is set.
+- **Log:** every attempt, sent or failed, is a row in `subscription_reminders` (migration 006) and an audit entry `super_admin.subscription_reminder.sent|failed`.
+- **Automatic reminders:** run `php bin/send-subscription-reminders.php` once a day from cron (for example `0 8 * * *`, server time Asia/Manila). It reminds invoices exactly `REMINDER_DAYS_BEFORE` days before the due date (default `7,3,1`), on the due date, and `REMINDER_DAYS_AFTER` days after it (default `1,7,14`). Each invoice gets at most one reminder per day, so re-running is safe. Exit code 1 when any send failed.
+- **Mail drivers (`MAIL_DRIVER`):** `smtp` sends through `MAIL_HOST`/`MAIL_PORT` with `MAIL_ENCRYPTION` `ssl` (465), `tls` (STARTTLS, 587) or `none`, authenticating with `MAIL_USERNAME`/`MAIL_PASSWORD` (Hostinger: `smtp.hostinger.com`, 465, `ssl`). `log` writes `.eml` files to `storage/mail/` (or `MAIL_LOG_DIR`) for local previews. With `APP_ENV=production` the `log` driver is disabled and every send fails with a clear error, so a misconfigured server never looks like it sent mail.
 
 ### Invoice status changes lock the invoice
 `PATCH /v1/invoices/{id}/status` runs in a transaction with `SELECT ... FOR UPDATE` on the invoice (the same lock payment posting takes), so a void can never overwrite a payment that commits concurrently. Voiding an already-void invoice is now a 422.

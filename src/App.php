@@ -26,7 +26,10 @@ use App\Controllers\RegistrationController;
 use App\Controllers\ReportController;
 use App\Controllers\ServiceLogController;
 use App\Controllers\SubscriptionBillingController;
+use App\Controllers\SubscriptionReminderController;
 use App\Controllers\SuperAdminController;
+use App\Billing\SubscriptionReminderService;
+use App\Mail\MailerFactory;
 use App\Registration\RegistrationService;
 use App\Security\BotVerifier;
 use App\Security\TurnstileVerifier;
@@ -257,10 +260,28 @@ final class App
         $r->get('/v1/super-admin/subscription-billing', $lazy($subBilling, 'overview'), $superOnly);
         $r->post('/v1/super-admin/subscription-invoices', $lazy($subBilling, 'createInvoice'), $superOnly);
         $r->post('/v1/super-admin/subscription-invoices/{id}/payments', $lazy($subBilling, 'postPayment'), $superOnly);
+        $subReminders = fn (): SubscriptionReminderController => new SubscriptionReminderController(
+            self::reminderService($this->pdo(), $this->basePath),
+            new RateLimiter($this->pdo()),
+        );
+        $r->get('/v1/super-admin/subscription-reminders/due-soon', $lazy($subReminders, 'dueSoon'), $superOnly);
+        $r->post('/v1/super-admin/subscription-reminders/send-due-soon', $lazy($subReminders, 'sendDueSoon'), $superOnly);
+        $r->post('/v1/super-admin/subscription-invoices/{id}/reminders', $lazy($subReminders, 'sendOne'), $superOnly);
         $r->get('/v1/super-admin/plans', $lazy($plansCtl, 'index'), $superOnly);
         $r->patch('/v1/super-admin/plans/{plan}', $lazy($plansCtl, 'update'), $superOnly);
 
         return $this->router = $r;
+    }
+
+    /** Shared by the HTTP routes and bin/send-subscription-reminders.php so both use the same mail settings. */
+    public static function reminderService(PDO $pdo, string $basePath): SubscriptionReminderService
+    {
+        return new SubscriptionReminderService($pdo, new AuditLogger($pdo), MailerFactory::fromEnv($basePath), [
+            'support_email' => Env::get('BILLING_SUPPORT_EMAIL') ?: null,
+            // .env values are single-line, so a literal "\n" in the setting marks a line break.
+            'payment_instructions' => str_replace('\n', "\n", (string) Env::get('SUBSCRIPTION_PAYMENT_INSTRUCTIONS', '')) ?: null,
+            'tenant_app_url' => Env::get('TENANT_APP_URL') ?: null,
+        ]);
     }
 
     /** Structured error log line; request bodies and auth headers are never written (PII / secrets). */
