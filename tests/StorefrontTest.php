@@ -23,6 +23,7 @@ $bizId = $insert('businesses', [
     'slug' => 'arctic-pro',
     'name' => 'Arctic Pro Aircon',
     'status' => 'active',
+    'subscription_plan' => 'pro',
     'city' => 'Makati',
 ]);
 $insert('users', ['business_id' => $bizId, 'role' => 'business_admin', 'full_name' => 'Owner One', 'email' => 'owner@arctic.ph', 'password_hash' => $hash]);

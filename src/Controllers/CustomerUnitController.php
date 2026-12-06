@@ -75,7 +75,7 @@ final class CustomerUnitController
                         MAX(service_date) AS last_service_date,
                         MAX(next_pms_due_date) AS next_pms_due_date
                  FROM service_logs
-                 WHERE is_deleted = 0
+                 WHERE is_deleted = 0 AND status != 'cancelled'
                  GROUP BY business_id, customer_unit_id
              ) s_stats ON s_stats.business_id = u.business_id AND s_stats.customer_unit_id = u.id
              WHERE {$whereSql}
@@ -110,7 +110,7 @@ final class CustomerUnitController
         $model = $in->string('model', false, 100);
         $unitType = $in->oneOf('unit_type', self::UNIT_TYPES, 'split');
         $hp = self::parseHorsepower($body['horsepower'] ?? null, $in);
-        $isInverter = (bool) ($body['is_inverter'] ?? false);
+        $isInverter = self::parseBool($body['is_inverter'] ?? null, false);
         $serial = $in->string('serial_number', false, 100);
         $room = $in->string('room_location', false, 100);
         $installDate = self::parseDate($body['install_date'] ?? null, 'install_date', $in);
@@ -185,7 +185,7 @@ final class CustomerUnitController
             ? self::parseHorsepower($body['horsepower'], $in)
             : ($existing['horsepower'] === null ? null : (float) $existing['horsepower']);
         $isInverter = array_key_exists('is_inverter', $body)
-            ? (bool) $body['is_inverter']
+            ? self::parseBool($body['is_inverter'], false)
             : ((int) $existing['is_inverter'] === 1);
         $serial = array_key_exists('serial_number', $body) ? $in->string('serial_number', false, 100) : $existing['serial_number'];
         $room = array_key_exists('room_location', $body) ? $in->string('room_location', false, 100) : $existing['room_location'];
@@ -335,6 +335,18 @@ final class CustomerUnitController
             'last_service_date' => $row['last_service_date'] ?? null,
             'next_pms_date' => $row['next_pms_date'] ?? null,
         ];
+    }
+
+    private static function parseBool(mixed $value, bool $default = false): bool
+    {
+        if (is_bool($value)) {
+            return $value;
+        }
+        if ($value === null || $value === '') {
+            return $default;
+        }
+        $parsed = filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+        return $parsed ?? $default;
     }
 
     private static function parseHorsepower(mixed $raw, Input $in): ?float

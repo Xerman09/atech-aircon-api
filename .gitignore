@@ -9,6 +9,7 @@
 /storage/logs/*
 !/storage/logs/.gitkeep
 /storage/uploads
+/storage/mail
 /uploads
 /public/uploads
 *.log

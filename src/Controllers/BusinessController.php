@@ -9,6 +9,7 @@ use App\Http\HttpException;
 use App\Http\Request;
 use App\Http\Response;
 use App\Support\Input;
+use App\Support\PlanCatalog;
 use App\Support\StorefrontSettings;
 use App\Support\Time;
 use DateTimeZone;
@@ -62,6 +63,15 @@ final class BusinessController
         $accentColor = array_key_exists('accent_color', $body)
             ? self::validateHexColor($body['accent_color'], 'accent_color', $in)
             : $existing['accent_color'];
+
+        // Brand colours are part of the Brand Customizer module; contact details and catalog stay editable on every plan.
+        $colorsChanged = $primaryColor !== $existing['primary_color'] || $accentColor !== $existing['accent_color'];
+        if ($colorsChanged && !$ctx->isSuperAdmin()) {
+            $modules = PlanCatalog::modulesForBusiness($this->pdo, $businessId);
+            if (($modules['brand_customizer'] ?? false) !== true) {
+                throw new HttpException(403, 'module_not_in_plan', 'Custom brand colours are not included in your current plan. Upgrade your plan to use them.', ['module' => 'brand_customizer']);
+            }
+        }
 
         $timezone = (string) $existing['timezone'];
         if (array_key_exists('timezone', $body)) {
@@ -203,6 +213,14 @@ final class BusinessController
         $this->pdo->prepare('UPDATE businesses SET logo_path = :logo, updated_by = :actor WHERE id = :id AND is_deleted = 0')
             ->execute(['logo' => $publicPath, 'actor' => $ctx->userId, 'id' => $businessId]);
 
+        $oldLogo = is_string($existing['logo_path'] ?? null) ? basename($existing['logo_path']) : '';
+        if ($oldLogo !== '' && $oldLogo !== $filename && preg_match('/^logo-[a-f0-9]{12,40}\.(?:jpg|png|webp)$/', $oldLogo) === 1) {
+            $oldFullPath = $tenantDir . DIRECTORY_SEPARATOR . $oldLogo;
+            if (is_file($oldFullPath)) {
+                @unlink($oldFullPath);
+            }
+        }
+
         $this->audit->log('business.logo.updated', [
             'business_id' => $businessId,
             'user_id' => $ctx->userId,
@@ -225,7 +243,7 @@ final class BusinessController
         $name = $request->params['name'] ?? '';
         $ext = strtolower($request->params['ext'] ?? '');
 
-        if (preg_match('/^[1-9]\d{0,18}$/', $bizRaw) !== 1 || preg_match('/^[a-z0-9_-]{3,64}$/', $name) !== 1) {
+        if (preg_match('/^[1-9]\d{0,18}$/', $bizRaw) !== 1 || preg_match('/^logo-[a-f0-9]{12,40}$/', $name) !== 1) {
             throw HttpException::notFound('File not found.');
         }
 
@@ -280,6 +298,7 @@ final class BusinessController
         $row['coverage_areas'] = $storefront['coverage_areas'];
         $row['service_rates'] = $storefront['service_rates'];
         $row['ac_catalog'] = $storefront['ac_catalog'];
+        $row['modules'] = PlanCatalog::modulesForBusiness($this->pdo, $businessId);
         return $row;
     }
 

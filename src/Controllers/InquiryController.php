@@ -141,26 +141,42 @@ final class InquiryController
         $ctx = Guard::auth($request);
         $businessId = Guard::businessId($request);
         $id = self::routeId($request->params['id'] ?? '');
-        $inquiry = $this->findInquiryOrFail($businessId, $id);
-
-        if ($inquiry['converted_customer_id'] !== null) {
-            $custStmt = $this->pdo->prepare(
-                'SELECT id, business_id, customer_code, full_name, phone, email, address_line, barangay, city, province,
-                        latitude, longitude, notes, source_inquiry_id, consent_at, created_at
-                 FROM customers WHERE business_id = :business_id AND id = :id AND is_deleted = 0'
-            );
-            $custStmt->execute(['business_id' => $businessId, 'id' => (int) $inquiry['converted_customer_id']]);
-            $existingCustomer = $custStmt->fetch();
-            if ($existingCustomer !== false) {
-                return Response::ok([
-                    'inquiry' => self::formatInquiry($inquiry),
-                    'customer' => CustomerController::formatCustomer($existingCustomer),
-                ]);
-            }
-        }
 
         $this->pdo->beginTransaction();
         try {
+            $lockStmt = $this->pdo->prepare(
+                'SELECT id, business_id, full_name, phone, email, address_line, barangay, city,
+                        service_type, preferred_date, message, status, converted_customer_id, converted_at,
+                        consent_given, consent_version, consent_at, source, created_at
+                 FROM inquiries
+                 WHERE business_id = :business_id AND id = :id AND is_deleted = 0
+                 LIMIT 1
+                 FOR UPDATE'
+            );
+            $lockStmt->execute(['business_id' => $businessId, 'id' => $id]);
+            $inquiry = $lockStmt->fetch();
+            if ($inquiry === false) {
+                $this->pdo->rollBack();
+                throw HttpException::notFound('Inquiry not found.');
+            }
+
+            if ($inquiry['converted_customer_id'] !== null) {
+                $custStmt = $this->pdo->prepare(
+                    'SELECT id, business_id, customer_code, full_name, phone, email, address_line, barangay, city, province,
+                            latitude, longitude, notes, source_inquiry_id, consent_at, created_at
+                     FROM customers WHERE business_id = :business_id AND id = :id AND is_deleted = 0'
+                );
+                $custStmt->execute(['business_id' => $businessId, 'id' => (int) $inquiry['converted_customer_id']]);
+                $existingCustomer = $custStmt->fetch();
+                if ($existingCustomer !== false) {
+                    $this->pdo->commit();
+                    return Response::ok([
+                        'inquiry' => self::formatInquiry($inquiry),
+                        'customer' => CustomerController::formatCustomer($existingCustomer),
+                    ]);
+                }
+            }
+
             $insert = $this->pdo->prepare(
                 'INSERT INTO customers (
                     business_id, full_name, phone, email, address_line, barangay, city,

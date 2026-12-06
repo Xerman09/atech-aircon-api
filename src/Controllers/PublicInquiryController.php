@@ -39,6 +39,7 @@ final class PublicInquiryController
         private readonly AuditLogger $audit,
         private readonly RateLimiter $limiter,
         private readonly BotVerifier $bot,
+        private readonly bool $requireBot = false,
         private readonly int $rateLimitPerHour = 20,
     ) {
     }
@@ -96,7 +97,10 @@ final class PublicInquiryController
 
         $in->validate();
 
-        // Optional bot verification when configured
+        // Fail closed in production if Turnstile is not configured; verify whenever enabled
+        if ($this->requireBot && !$this->bot->enabled()) {
+            throw new HttpException(503, 'service_unavailable', 'Security verification is temporarily unavailable.');
+        }
         if ($this->bot->enabled()) {
             $token = is_string($body['bot_token'] ?? null) ? trim($body['bot_token']) : '';
             if (!$this->bot->verify($token, $request->ip)) {

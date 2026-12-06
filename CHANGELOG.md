@@ -2,6 +2,81 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.24.1] - 2026-12-06
+### Changed
+- Plan feature names and descriptions (`PlanCatalog`) now use plain language with no technical terms: "Customer Records & Map Locations" and "Own Web Address & Bigger Teams", and no more "idempotency", "COGS", "KPI" or `{slug}`. The `phase` field is still returned, but the portal no longer displays it.
+- A failed reminder send (`502 mail_delivery_failed`) now returns a plain message instead of the raw mail server error. The full error is still stored in `subscription_reminders.error_message`.
+
+## [0.24.0] - 2026-12-06
+### Added
+- Subscription payment reminders for the super admin: `GET /v1/super-admin/subscription-reminders/due-soon`, `POST /v1/super-admin/subscription-invoices/{id}/reminders` and `POST /v1/super-admin/subscription-reminders/send-due-soon`.
+- `subscription_reminders` table (migration 006 up/down) logging every sent or failed reminder.
+- Mail layer without Composer dependencies: `App\Mail\SmtpMailer` (implicit TLS, STARTTLS, AUTH LOGIN, verified certificates), `LogMailer` (writes `.eml` files for local previews), `DisabledMailer`, `MailerFactory` and `MailMessage` (multipart text + HTML, UTF-8 subjects, rejects header injection).
+- `App\Billing\ReminderEmail` (due soon / due today / overdue wording, peso formatting, escaped HTML, RA 10173 service-message footer) and `SubscriptionReminderService`.
+- `bin/send-subscription-reminders.php` daily cron job (offsets from `REMINDER_DAYS_BEFORE` / `REMINDER_DAYS_AFTER`, at most one reminder per invoice per day).
+- Reminder emails only ask the business to reply with a payment reference when `BILLING_SUPPORT_EMAIL` is set (otherwise replies would hit the no-reply sender).
+- New settings in `.env.example`: `MAIL_*`, `BILLING_SUPPORT_EMAIL`, `SUBSCRIPTION_PAYMENT_INSTRUCTIONS`, `TENANT_APP_URL`, `REMINDER_DAYS_*`.
+
+### Tests
+- `SubscriptionReminderTest` (11 tests): access control, due-soon window and recipients, send + `.eml` content + HTML escaping + audit without emails, 10-minute resend block, settled / no-contact / unknown invoices, SMTP failure logged as 502, remind-all once per day, scheduled offsets and safe re-runs, email wording, header injection, SMTP conversation against a fake server (including rejected credentials), production refusing the log driver. Schema and registration tests updated for migration 006. 147 passing.
+
+## [0.23.0] - 2026-12-03
+### Fixed (code review 2026-12-03)
+- Invoice void could wipe a concurrently posted payment: `InvoiceController::updateStatus` read `amount_paid` without a lock and voided unconditionally. Status changes now run in a transaction with `SELECT ... FOR UPDATE` and conditional updates (`amount_paid = 0`, `status = 'draft'`); voiding an already-void invoice returns 422.
+- Subscription payment retries returned 409 (and a concurrent duplicate returned 500) instead of the original result. `POST /v1/super-admin/subscription-invoices/{id}/payments` now replays the stored payment for a repeated `Idempotency-Key` (200, `meta.idempotent_replay`), re-checks under the invoice lock, maps unique-key races to a replay, and returns 409 `idempotency_key_conflict` when the key belongs to another invoice.
+- Plan module entitlements were configurable but never enforced. Added `Guard::module()` / `PlanCatalog::modulesForBusiness()` and wired them on every tenant module route; brand colours and logo require `brand_customizer`; `GET /v1/business` returns `modules`.
+
+### Tests
+- `ReviewFixesTest` (10 tests): void vs in-flight payment race reproduced with a child process (`tests/fixtures/void_invoice.php`; fails on the old code), double void, Free-plan 403s per module, included modules stay open, brand colour gate, live plan toggling, super admin exemption, missing plan definition.
+- `SubscriptionBillingTest` now asserts idempotent replay and cross-invoice key conflict.
+- Tests that exercise paid modules seed their businesses on the `pro` plan (the schema default is `free`). 136 passing.
+
+### Changed
+- `composer.json` version re-synced with `VERSION` (it had been left at 0.6.0 since that release).
+
+## [0.22.0] - 2026-12-02
+### Added
+- Migration `005_up.sql` / `005_down.sql`: persistent `subscription_invoices` and `subscription_payments` tables for tracking SaaS subscription fee billing, profit collection logs, and client unpaid balances.
+- `SubscriptionBillingController` exposing `GET /v1/super-admin/subscription-billing`, `POST /v1/super-admin/subscription-invoices`, and `POST /v1/super-admin/subscription-invoices/{id}/payments` with idempotency protection, monthly profit aggregation, and unpaid/overdue business ranking.
+- `SubscriptionBillingTest` covering RBAC guards, unpaid ranking, partial/idempotent/full payment posting, monthly profit logs, and subscription entitlement extension.
+
+## [0.21.1] - 2026-12-01
+### Added
+- Optional boolean `remember_me` parameter on `POST /v1/auth/login` (`AuthController`, `AuthService`, `TokenService`): issues a 12-hour standard session (`web`) by default or a 30-day persistent token (`web-remembered`, 720h) when `remember_me: true`, and records `remember_me` in login audit logs (`tests/AuthTest.php`).
+
+## [0.21.0] - 2026-12-01
+### Added
+- **Phase S6 (API side) — Platform Audit Logs & System Health (`SuperAdminController::auditLogs`, `SuperAdminController::systemHealth`):**
+  - Added `GET /v1/super-admin/audit-logs` with search (`q`), `action` filter, pagination, and actor/business summaries.
+  - Added `GET /v1/super-admin/system-health` reporting runtime checks (`database`, `storage_writable`, PHP/API version, server time) and live record counters.
+  - Added RBAC and integration assertions in `tests/SuperAdminTest.php`.
+
+## [0.20.0] - 2026-12-01
+### Added
+- **Phase S3 — Plan Definitions & Module Entitlements (`004_up.sql`/`004_down.sql`, `src/Support/PlanCatalog.php`, `src/Controllers/PlanController.php`):**
+  - Created `plan_definitions` table seeded with `free`, `starter`, `pro`, and `enterprise` tiers mapped to the 11 canonical tenant SaaS modules (`public_storefront`, `inquiry_queue`, `customer_crm`, `ac_registry`, `service_history`, `invoicing`, `ar_payments`, `brand_customizer`, `expense_tracker`, `financial_reports`, `subdomain_routing`).
+  - Added `GET /v1/public/plans`, `GET /v1/super-admin/plans` (with per-tier business counts), and `PATCH /v1/super-admin/plans/{plan}` (with strict module/seat validation and `super_admin.plan.updated` audit logging).
+  - Added integration tests in `tests/PlanDefinitionsTest.php` and updated `tests/SchemaTest.php` & `tests/RegistrationTest.php` for migration `004`.
+
+## [0.19.0] - 2026-12-01
+### Added
+- Optional business logo upload on `POST /v1/public/register`:
+  - `Request::formOrJson()` adds `multipart/form-data` support alongside existing `application/json` requests (`$_POST` normalization + magic-byte `finfo` image validation `<= 5MB` for JPEG, PNG, and WebP).
+  - `RegistrationService::register()` stores uploaded logos under `{UPLOAD_DIR}/{business_id}/logo-{hex}.{ext}`, saves `businesses.logo_path`, cleans up saved files on rollback, and returns `logo_path` in the `201` response.
+- Added integration test in `tests/RegistrationTest.php` verifying valid PNG upload + serving (`200 OK`) and fake image rejection (`422`) (117 tests total).
+
+## [0.18.1] - 2026-11-30
+### Security & Fixes
+- `BUG-001`: Served supplier expense receipts via authenticated, tenant-scoped `GET /v1/expenses/{id}/receipt` (`Cache-Control: private, no-store`) and restricted `GET /v1/public/uploads/{business_id}/{name}` to storefront logos (`logo-*`) only.
+- `BUG-002`: Removed wildcard `.vercel.app` from default `CORS_ALLOWED_SUFFIXES` (defaulting to `.aircon.atech.com` with explicit Vercel project origins in `CORS_ALLOWED_ORIGINS`).
+- `BUG-006`: Added `RATE_LIMIT_LOGIN_PER_15MIN` env configuration for `AuthController` (defaults to `10` in production).
+- `BUG-008`: Added `payable=1` query filter on `GET /v1/invoices` (`status IN ('issued', 'partially_paid') AND balance_due > 0`).
+- `BUG-009`: Excluded `status = 'cancelled'` service logs from automated PMS due filters (`ServiceLogController`) and AC unit service aggregates (`CustomerUnitController`).
+- `BUG-010`: Moved inquiry lookup and conversion guard inside `beginTransaction()` with `SELECT ... FOR UPDATE` in `InquiryController::convert()` to prevent duplicate customer creation under concurrency.
+- `BUG-012`: Added fail-closed production Turnstile guard (`503`) to `PublicInquiryController::store()` when `APP_ENV=production` and `TURNSTILE_SECRET_KEY` is unconfigured.
+- `BUG-013`: Unlinked replaced logo and supplier receipt files from disk in `BusinessController::uploadLogo()` and `ExpenseController::uploadReceipt()`.
+- `BUG-016`: Replaced loose `(bool)` cast on `is_inverter` with strict boolean parsing in `CustomerUnitController` and wrapped customer creation (`INSERT` + `customer_code` update + audit log) in a PDO transaction in `CustomerController::store()`.
+
 ## [0.18.0] - 2026-11-30
 ### Added
 - Phase 17 (API side): Financial Reports — Sales, Expense & Net Income (`ReportController::financials`):

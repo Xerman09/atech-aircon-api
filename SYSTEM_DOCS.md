@@ -1,6 +1,6 @@
 # ATech Aircon — API System Documentation
 
-**Version:** 0.18.0
+**Version:** 0.24.1
 
 ## Overview
 Vanilla PHP 8.4+ (`strict_types=1`) + MySQL/MariaDB REST API for the ATech Aircon Multi-Tenant Sales & Servicing SaaS Platform. Production: Hostinger, `https://api.aircon.dm3system.com/v1`.
@@ -31,7 +31,7 @@ All responses use `{ success, data, meta, error }`; errors are `{ code, message,
 | Method | Path | Auth | Notes |
 | :--- | :--- | :--- | :--- |
 | GET | `/v1/health` | public | PHP, DB, storage checks; 503 when degraded |
-| POST | `/v1/auth/login` | public | `{ email, password, business_slug? }`: tenant users send their slug, super admins omit it. Rate limit 10 / 15 min per IP. |
+| POST | `/v1/auth/login` | public | `{ email, password, business_slug?, remember_me? }`: tenant users send their slug, super admins omit it. Default 12h session or 720h (`30d`) when `remember_me` is true. Rate limit 10 / 15 min per IP. |
 | GET | `/v1/auth/me` | bearer | Trimmed profile with effective timezone and business |
 | POST | `/v1/auth/logout` | bearer | Revokes the current token |
 | POST | `/v1/auth/logout-all` | bearer | Revokes all of the user's tokens |
@@ -75,15 +75,54 @@ All responses use `{ success, data, meta, error }`; errors are `{ code, message,
 | GET | `/v1/reports/financials` | bearer + tenant | Date-filtered Sales (Unit Sales vs. Servicing vs. Parts), Expense (by category: COGS/Parts, Fuel/Field Ops, Overhead), and Profit & Loss (`Gross Sales - Total Expenses = Net Income`) with `basis=accrual|cash` toggle |
 | GET | `/v1/public/providers` | public | Directory of active businesses. Query: `q` (name), `city`, `barangay` (address or `settings.coverage_areas`), `page`, `per_page` (max 50). Meta: `page, per_page, total, total_pages`. 120 req/min per IP. |
 | GET | `/v1/public/slugs/{slug}` | public | `{ slug, available, reason }` for the registration form. 60 req/min per IP. |
-| POST | `/v1/public/register` | public | Creates a `pending` business and its first `business_admin` (one transaction). Body: `business_name, slug, owner_name, email, phone, password, city, barangay?, plan?, accept_terms: true, bot_token`. Returns 201 with `login_path`. 409 `slug_taken`, 422 field errors, 400 `bot_check_failed`, 429, 503 in production without a Turnstile secret. Limit `RATE_LIMIT_REGISTER_PER_HOUR` (default 5) per IP. |
+| POST | `/v1/public/register` | public | Creates a `pending` business and its first `business_admin` (one transaction). Accepts `application/json` or `multipart/form-data` with optional `logo` image (`JPEG`/`PNG`/`WebP <= 5MB`). Returns 201 with `login_path` and `logo_path`. Limit `RATE_LIMIT_REGISTER_PER_HOUR` per IP. |
 | GET | `/v1/public/businesses/{slug}` | public | Storefront profile for active or pending businesses (404 otherwise); public fields + storefront settings |
 | POST | `/v1/public/businesses/{slug}/inquiries` | public | Submit a customer booking/inquiry lead tagged with `business_id`; requires RA 10173 `consent_given: true`, rate-limited (`RATE_LIMIT_INQUIRY_PER_HOUR`, default 20/hr), optional Turnstile check, audit logged |
 | GET | `/v1/public/providers/locations` | public | Cities with barangays (from addresses + coverage areas of active tenants) for searchable filters |
+| GET | `/v1/public/plans` | public | Active SaaS subscription plan definitions (`free`, `starter`, `pro`, `enterprise`) and the 11-module catalog |
 | GET | `/v1/super-admin/metrics` | bearer + super_admin | Platform counts: businesses by status, subscriptions by status, plans, tenant users, 30-day registrations |
 | GET | `/v1/super-admin/businesses` | bearer + super_admin | Paginated list of non-deleted businesses with owner summary and user counts (`q`, `status`, `plan`, `subscription_status`, `page`, `per_page`) |
 | GET | `/v1/super-admin/businesses/{id}` | bearer + super_admin | Single business detail with approval/suspension metadata and owner summary |
 | PATCH | `/v1/super-admin/businesses/{id}/status` | bearer + super_admin | Update status (`pending`, `active`, `suspended`, `closed`) + optional `reason`; suspending/closing immediately revokes active tenant tokens; audit logged |
 | PATCH | `/v1/super-admin/businesses/{id}/subscription` | bearer + super_admin | Update `subscription_plan`, `subscription_status`, and optional `subscription_expires_at`; audit logged |
+| GET | `/v1/super-admin/plans` | bearer + super_admin | Configurable plan tiers (`plan_definitions`), live business counts per tier, and module entitlement catalog |
+| PATCH | `/v1/super-admin/plans/{plan}` | bearer + super_admin | Update plan display name, tagline, optional PHP price, max users, custom branding/subdomain flags, and per-module toggles; audit logged |
+| GET | `/v1/super-admin/audit-logs` | bearer + super_admin | Paginated, filterable platform audit event viewer (`q`, `action`, `page`, `per_page`) with actor & business metadata |
+| GET | `/v1/super-admin/system-health` | bearer + super_admin | Runtime diagnostics (`php_version`, `database`, `storage_writable`), active token count, and table totals |
+| GET | `/v1/super-admin/subscription-billing` | bearer + super_admin | Subscription fee profit summary, monthly profit logs, unpaid/overdue client business ranking, billing invoices, and collected payment logs |
+| POST | `/v1/super-admin/subscription-invoices` | bearer + super_admin | Issue a platform SaaS subscription fee invoice for a client business; audit logged |
+| GET | `/v1/super-admin/subscription-reminders/due-soon?days=7` | bearer + super_admin | Open subscription invoices due between today and today + `days` (1-60), soonest first, with recipient emails (active business admins, then the business contact email), `days_until_due`, `reminder_count`, `last_reminded_at` and the last attempt's status/error. `meta.mail_driver` shows which mail driver is active. Max 100 rows. |
+| POST | `/v1/super-admin/subscription-invoices/{id}/reminders` | bearer + super_admin | Email a payment reminder for one invoice now (201). 409 `reminder_recently_sent` within 10 minutes of the last successful send, 422 `invoice_settled` / `no_recipient_email`, 502 `mail_delivery_failed` (attempt still logged). Rate limit 60 sends per super admin per hour; audit logged without email addresses. |
+| POST | `/v1/super-admin/subscription-reminders/send-due-soon` | bearer + super_admin | `{ days }`: remind every invoice in the due-soon window that has not had a reminder today; returns `sent`, `failed`, `skipped` and per-invoice results. |
+| POST | `/v1/super-admin/subscription-invoices/{id}/payments` | bearer + super_admin | Record partial/full subscription fee payment idempotently, updating invoice balance and extending paid business entitlement. A retry with the same `Idempotency-Key` replays the original payment (200, `meta.idempotent_replay: true`); the same key on a different invoice is 409 `idempotency_key_conflict`. |
+
+### Plan module entitlements (enforced since 0.23.0)
+`Guard::module($key)` runs after tenant scoping and returns 403 `module_not_in_plan` (with `details.module`) when the business's `subscription_plan` row in `plan_definitions` switches the module off. Super admins acting on a tenant are exempt. A plan with no active definition row gets every module, so a missing seed never locks a tenant out.
+
+| Module | Routes |
+| :--- | :--- |
+| `inquiry_queue` | `/v1/inquiries*` |
+| `customer_crm` | `/v1/customers`, `/v1/customers/{id}` |
+| `ac_registry` | `/v1/customers/{id}/units`, `/v1/units/{id}` |
+| `service_history` | `/v1/service-logs*`, `/v1/units/{id}/service-logs` |
+| `invoicing` | `/v1/invoices`, `/v1/invoices/{id}`, `/v1/invoices/{id}/status` |
+| `ar_payments` | `/v1/payments`, `/v1/invoices/{id}/payments` |
+| `expense_tracker` | `/v1/expenses*` |
+| `financial_reports` | `/v1/reports/*` |
+| `brand_customizer` | `POST /v1/business/logo`; changing `primary_color` / `accent_color` via `PATCH /v1/business/storefront` |
+
+`/v1/dashboard`, `/v1/business` and contact/catalog fields of the storefront stay open on every plan. `GET /v1/business` returns `modules` so the tenant app can hide locked modules.
+
+### Subscription payment reminders (0.24.0)
+
+- **Who gets the email:** every active `business_admin` of the business plus `businesses.email`, de-duplicated, at most 5 addresses. Replies go to `BILLING_SUPPORT_EMAIL`.
+- **Wording by timing:** "due in N days" before the due date, "due today" on it, "N days past due" after it. Amounts are formatted as pesos (`₱1,999.00`), dates as `Dec 11, 2026`. The email includes `SUBSCRIPTION_PAYMENT_INSTRUCTIONS` (use a literal `\n` for line breaks) and a link to the tenant workspace when `TENANT_APP_URL` is set.
+- **Log:** every attempt, sent or failed, is a row in `subscription_reminders` (migration 006) and an audit entry `super_admin.subscription_reminder.sent|failed`.
+- **Automatic reminders:** run `php bin/send-subscription-reminders.php` once a day from cron (for example `0 8 * * *`, server time Asia/Manila). It reminds invoices exactly `REMINDER_DAYS_BEFORE` days before the due date (default `7,3,1`), on the due date, and `REMINDER_DAYS_AFTER` days after it (default `1,7,14`). Each invoice gets at most one reminder per day, so re-running is safe. Exit code 1 when any send failed.
+- **Mail drivers (`MAIL_DRIVER`):** `smtp` sends through `MAIL_HOST`/`MAIL_PORT` with `MAIL_ENCRYPTION` `ssl` (465), `tls` (STARTTLS, 587) or `none`, authenticating with `MAIL_USERNAME`/`MAIL_PASSWORD` (Hostinger: `smtp.hostinger.com`, 465, `ssl`). `log` writes `.eml` files to `storage/mail/` (or `MAIL_LOG_DIR`) for local previews. With `APP_ENV=production` the `log` driver is disabled and every send fails with a clear error, so a misconfigured server never looks like it sent mail.
+
+### Invoice status changes lock the invoice
+`PATCH /v1/invoices/{id}/status` runs in a transaction with `SELECT ... FOR UPDATE` on the invoice (the same lock payment posting takes), so a void can never overwrite a payment that commits concurrently. Voiding an already-void invoice is now a 422.
 
 ### Authentication
 - Opaque 256-bit bearer tokens (`Authorization: Bearer <64 hex>`); only `SHA-256(token)` is stored in `user_tokens`. TTL `TOKEN_TTL_HOURS` (default 720). Tokens stop working on revoke, expiry, user deactivation/soft delete, or business suspension/closure.

@@ -19,8 +19,8 @@ $insert = static function (string $table, array $row) use ($pdo): int {
     return (int) $pdo->lastInsertId();
 };
 
-$bizA = $insert('businesses', ['slug' => 'fin-air', 'name' => 'Fin Air HVAC', 'status' => 'active', 'currency' => 'PHP']);
-$bizB = $insert('businesses', ['slug' => 'other-fin', 'name' => 'Other Fin HVAC', 'status' => 'active']);
+$bizA = $insert('businesses', ['slug' => 'fin-air', 'name' => 'Fin Air HVAC', 'status' => 'active', 'subscription_plan' => 'pro', 'currency' => 'PHP']);
+$bizB = $insert('businesses', ['slug' => 'other-fin', 'name' => 'Other Fin HVAC', 'status' => 'active', 'subscription_plan' => 'pro']);
 $insert('users', ['business_id' => $bizA, 'role' => 'business_admin', 'full_name' => 'Admin A', 'email' => 'admin@finair.ph', 'password_hash' => $hash]);
 $insert('users', ['business_id' => $bizB, 'role' => 'business_admin', 'full_name' => 'Admin B', 'email' => 'admin@otherfin.ph', 'password_hash' => $hash]);
 

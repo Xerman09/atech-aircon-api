@@ -20,11 +20,16 @@ use App\Controllers\HealthController;
 use App\Controllers\InquiryController;
 use App\Controllers\InvoiceController;
 use App\Controllers\PaymentController;
+use App\Controllers\PlanController;
 use App\Controllers\PublicInquiryController;
 use App\Controllers\RegistrationController;
 use App\Controllers\ReportController;
 use App\Controllers\ServiceLogController;
+use App\Controllers\SubscriptionBillingController;
+use App\Controllers\SubscriptionReminderController;
 use App\Controllers\SuperAdminController;
+use App\Billing\SubscriptionReminderService;
+use App\Mail\MailerFactory;
 use App\Registration\RegistrationService;
 use App\Security\BotVerifier;
 use App\Security\TurnstileVerifier;
@@ -50,7 +55,10 @@ final class App
     public function __construct(private readonly Closure $connect, private readonly string $basePath, private ?BotVerifier $bot = null)
     {
         $this->bot ??= new TurnstileVerifier((string) Env::get('TURNSTILE_SECRET_KEY', ''));
-        $this->cors = Cors::fromCsv((string) Env::get('CORS_ALLOWED_ORIGINS', ''), (string) Env::get('CORS_ALLOWED_SUFFIXES', '.vercel.app,.aircon.atech.com'));
+        $this->cors = Cors::fromCsv(
+            (string) Env::get('CORS_ALLOWED_ORIGINS', 'https://aircon-atech.vercel.app,https://aircon-atech-app.vercel.app,https://aircon.atech.com'),
+            (string) Env::get('CORS_ALLOWED_SUFFIXES', '.aircon.atech.com'),
+        );
     }
 
     public function handle(Request $request): Response
@@ -124,6 +132,7 @@ final class App
             $this->tokens(),
             new RateLimiter($this->pdo()),
             new AuditLogger($this->pdo()),
+            max(1, (int) Env::get('RATE_LIMIT_LOGIN_PER_15MIN', (string) AuthController::LOGIN_MAX_PER_WINDOW)),
         );
         $auth = fn (Request $req) => $this->guard()->authenticate()($req);
         $tenant = fn (Request $req) => $this->guard()->tenant()($req);
@@ -144,94 +153,135 @@ final class App
             new AuditLogger($this->pdo()),
             new RateLimiter($this->pdo()),
             $this->bot,
+            Env::get('APP_ENV', 'development') === 'production',
             max(1, (int) Env::get('RATE_LIMIT_INQUIRY_PER_HOUR', '20')),
         );
         $r->post('/v1/public/businesses/{slug}/inquiries', $lazy($inquiryCtl, 'store'));
+        $uploadDir = (string) Env::get('UPLOAD_DIR', '');
+        $uploadRoot = ($uploadDir !== '' && (is_dir($uploadDir) || @is_writable(dirname($uploadDir))))
+            ? $uploadDir
+            : ($this->basePath . '/storage/uploads');
+        $maxUploadBytes = max(1024, (int) Env::get('UPLOAD_MAX_BYTES', '5242880'));
+
         $registration = fn (): RegistrationController => new RegistrationController(
             new RegistrationService($this->pdo(), new AuditLogger($this->pdo())),
             new RateLimiter($this->pdo()),
             $this->bot,
             Env::get('APP_ENV', 'development') === 'production',
             max(1, (int) Env::get('RATE_LIMIT_REGISTER_PER_HOUR', '5')),
+            $uploadRoot,
+            $maxUploadBytes,
         );
         $r->get('/v1/public/slugs/{slug}', $lazy($registration, 'checkSlug'));
         $r->post('/v1/public/register', $lazy($registration, 'register'));
-        $uploadDir = (string) Env::get('UPLOAD_DIR', '');
-        $uploadRoot = ($uploadDir !== '' && (is_dir($uploadDir) || @is_writable(dirname($uploadDir))))
-            ? $uploadDir
-            : ($this->basePath . '/storage/uploads');
-        $maxUploadBytes = max(1024, (int) Env::get('UPLOAD_MAX_BYTES', '5242880'));
         $businessCtl = fn (): BusinessController => new BusinessController($this->pdo(), new AuditLogger($this->pdo()), $uploadRoot, $maxUploadBytes);
 
+        // Plan entitlements (plan_definitions.modules_json): appended after tenant scoping on every module route.
+        $module = fn (string $key): Closure => fn (Request $req) => $this->guard()->module($key)($req);
+        $with = static fn (array $base, Closure $check): array => [...$base, $check];
         $r->get('/v1/business', $lazy($businessCtl, 'current'), [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN, Role::STAFF]), $tenant]);
         $r->patch('/v1/business/storefront', $lazy($businessCtl, 'updateStorefront'), [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN]), $tenant]);
-        $r->post('/v1/business/logo', $lazy($businessCtl, 'uploadLogo'), [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN]), $tenant]);
+        $r->post('/v1/business/logo', $lazy($businessCtl, 'uploadLogo'), [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN]), $tenant, $module('brand_customizer')]);
         $r->get('/v1/public/uploads/{business_id}/{name}.{ext}', $lazy($businessCtl, 'serveUpload'));
 
         $tenantAccess = [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN, Role::STAFF]), $tenant];
         $tenantAdminOnly = [$auth, $roles([Role::SUPER_ADMIN, Role::BUSINESS_ADMIN]), $tenant];
 
         $inquiries = fn (): InquiryController => new InquiryController($this->pdo(), new AuditLogger($this->pdo()));
-        $r->get('/v1/inquiries', $lazy($inquiries, 'index'), $tenantAccess);
-        $r->patch('/v1/inquiries/{id}/status', $lazy($inquiries, 'updateStatus'), $tenantAccess);
-        $r->post('/v1/inquiries/{id}/convert', $lazy($inquiries, 'convert'), $tenantAccess);
+        $r->get('/v1/inquiries', $lazy($inquiries, 'index'), $with($tenantAccess, $module('inquiry_queue')));
+        $r->patch('/v1/inquiries/{id}/status', $lazy($inquiries, 'updateStatus'), $with($tenantAccess, $module('inquiry_queue')));
+        $r->post('/v1/inquiries/{id}/convert', $lazy($inquiries, 'convert'), $with($tenantAccess, $module('inquiry_queue')));
 
         $customers = fn (): CustomerController => new CustomerController($this->pdo(), new AuditLogger($this->pdo()));
-        $r->get('/v1/customers', $lazy($customers, 'index'), $tenantAccess);
-        $r->get('/v1/customers/{id}', $lazy($customers, 'show'), $tenantAccess);
-        $r->post('/v1/customers', $lazy($customers, 'store'), $tenantAccess);
-        $r->patch('/v1/customers/{id}', $lazy($customers, 'update'), $tenantAccess);
-        $r->delete('/v1/customers/{id}', $lazy($customers, 'destroy'), $tenantAdminOnly);
+        $r->get('/v1/customers', $lazy($customers, 'index'), $with($tenantAccess, $module('customer_crm')));
+        $r->get('/v1/customers/{id}', $lazy($customers, 'show'), $with($tenantAccess, $module('customer_crm')));
+        $r->post('/v1/customers', $lazy($customers, 'store'), $with($tenantAccess, $module('customer_crm')));
+        $r->patch('/v1/customers/{id}', $lazy($customers, 'update'), $with($tenantAccess, $module('customer_crm')));
+        $r->delete('/v1/customers/{id}', $lazy($customers, 'destroy'), $with($tenantAdminOnly, $module('customer_crm')));
 
         $units = fn (): CustomerUnitController => new CustomerUnitController($this->pdo(), new AuditLogger($this->pdo()));
-        $r->get('/v1/customers/{customer_id}/units', $lazy($units, 'index'), $tenantAccess);
-        $r->post('/v1/customers/{customer_id}/units', $lazy($units, 'store'), $tenantAccess);
-        $r->get('/v1/units/{id}', $lazy($units, 'show'), $tenantAccess);
-        $r->patch('/v1/units/{id}', $lazy($units, 'update'), $tenantAccess);
-        $r->delete('/v1/units/{id}', $lazy($units, 'destroy'), $tenantAdminOnly);
+        $r->get('/v1/customers/{customer_id}/units', $lazy($units, 'index'), $with($tenantAccess, $module('ac_registry')));
+        $r->post('/v1/customers/{customer_id}/units', $lazy($units, 'store'), $with($tenantAccess, $module('ac_registry')));
+        $r->get('/v1/units/{id}', $lazy($units, 'show'), $with($tenantAccess, $module('ac_registry')));
+        $r->patch('/v1/units/{id}', $lazy($units, 'update'), $with($tenantAccess, $module('ac_registry')));
+        $r->delete('/v1/units/{id}', $lazy($units, 'destroy'), $with($tenantAdminOnly, $module('ac_registry')));
 
         $services = fn (): ServiceLogController => new ServiceLogController($this->pdo(), new AuditLogger($this->pdo()));
-        $r->get('/v1/service-logs', $lazy($services, 'index'), $tenantAccess);
-        $r->get('/v1/units/{unit_id}/service-logs', $lazy($services, 'unitLogs'), $tenantAccess);
-        $r->post('/v1/units/{unit_id}/service-logs', $lazy($services, 'store'), $tenantAccess);
-        $r->patch('/v1/service-logs/{id}', $lazy($services, 'update'), $tenantAccess);
-        $r->delete('/v1/service-logs/{id}', $lazy($services, 'destroy'), $tenantAdminOnly);
+        $r->get('/v1/service-logs', $lazy($services, 'index'), $with($tenantAccess, $module('service_history')));
+        $r->get('/v1/units/{unit_id}/service-logs', $lazy($services, 'unitLogs'), $with($tenantAccess, $module('service_history')));
+        $r->post('/v1/units/{unit_id}/service-logs', $lazy($services, 'store'), $with($tenantAccess, $module('service_history')));
+        $r->patch('/v1/service-logs/{id}', $lazy($services, 'update'), $with($tenantAccess, $module('service_history')));
+        $r->delete('/v1/service-logs/{id}', $lazy($services, 'destroy'), $with($tenantAdminOnly, $module('service_history')));
 
         $invoices = fn (): InvoiceController => new InvoiceController($this->pdo(), new AuditLogger($this->pdo()));
-        $r->get('/v1/invoices', $lazy($invoices, 'index'), $tenantAccess);
-        $r->get('/v1/invoices/{id}', $lazy($invoices, 'show'), $tenantAccess);
-        $r->post('/v1/invoices', $lazy($invoices, 'store'), $tenantAccess);
-        $r->patch('/v1/invoices/{id}/status', $lazy($invoices, 'updateStatus'), $tenantAccess);
+        $r->get('/v1/invoices', $lazy($invoices, 'index'), $with($tenantAccess, $module('invoicing')));
+        $r->get('/v1/invoices/{id}', $lazy($invoices, 'show'), $with($tenantAccess, $module('invoicing')));
+        $r->post('/v1/invoices', $lazy($invoices, 'store'), $with($tenantAccess, $module('invoicing')));
+        $r->patch('/v1/invoices/{id}/status', $lazy($invoices, 'updateStatus'), $with($tenantAccess, $module('invoicing')));
 
         $payments = fn (): PaymentController => new PaymentController($this->pdo(), new AuditLogger($this->pdo()));
-        $r->get('/v1/payments', $lazy($payments, 'index'), $tenantAccess);
-        $r->get('/v1/invoices/{invoice_id}/payments', $lazy($payments, 'invoicePayments'), $tenantAccess);
-        $r->post('/v1/invoices/{invoice_id}/payments', $lazy($payments, 'store'), $tenantAccess);
+        $r->get('/v1/payments', $lazy($payments, 'index'), $with($tenantAccess, $module('ar_payments')));
+        $r->get('/v1/invoices/{invoice_id}/payments', $lazy($payments, 'invoicePayments'), $with($tenantAccess, $module('ar_payments')));
+        $r->post('/v1/invoices/{invoice_id}/payments', $lazy($payments, 'store'), $with($tenantAccess, $module('ar_payments')));
 
         $expenses = fn (): ExpenseController => new ExpenseController($this->pdo(), new AuditLogger($this->pdo()), $uploadRoot, $maxUploadBytes);
-        $r->get('/v1/expenses', $lazy($expenses, 'index'), $tenantAccess);
-        $r->get('/v1/expenses/{id}', $lazy($expenses, 'show'), $tenantAccess);
-        $r->post('/v1/expenses', $lazy($expenses, 'store'), $tenantAccess);
-        $r->patch('/v1/expenses/{id}', $lazy($expenses, 'update'), $tenantAccess);
-        $r->delete('/v1/expenses/{id}', $lazy($expenses, 'destroy'), $tenantAdminOnly);
-        $r->post('/v1/expenses/{id}/receipt', $lazy($expenses, 'uploadReceipt'), $tenantAccess);
+        $r->get('/v1/expenses', $lazy($expenses, 'index'), $with($tenantAccess, $module('expense_tracker')));
+        $r->get('/v1/expenses/{id}', $lazy($expenses, 'show'), $with($tenantAccess, $module('expense_tracker')));
+        $r->post('/v1/expenses', $lazy($expenses, 'store'), $with($tenantAccess, $module('expense_tracker')));
+        $r->patch('/v1/expenses/{id}', $lazy($expenses, 'update'), $with($tenantAccess, $module('expense_tracker')));
+        $r->delete('/v1/expenses/{id}', $lazy($expenses, 'destroy'), $with($tenantAdminOnly, $module('expense_tracker')));
+        $r->get('/v1/expenses/{id}/receipt', $lazy($expenses, 'serveReceipt'), $with($tenantAccess, $module('expense_tracker')));
+        $r->post('/v1/expenses/{id}/receipt', $lazy($expenses, 'uploadReceipt'), $with($tenantAccess, $module('expense_tracker')));
 
         $dashboard = fn (): DashboardController => new DashboardController($this->pdo());
         $r->get('/v1/dashboard', $lazy($dashboard, 'show'), $tenantAccess);
 
         $reports = fn (): ReportController => new ReportController($this->pdo());
-        $r->get('/v1/reports/ar-aging', $lazy($reports, 'arAging'), $tenantAccess);
-        $r->get('/v1/reports/financials', $lazy($reports, 'financials'), $tenantAccess);
+        $r->get('/v1/reports/ar-aging', $lazy($reports, 'arAging'), $with($tenantAccess, $module('financial_reports')));
+        $r->get('/v1/reports/financials', $lazy($reports, 'financials'), $with($tenantAccess, $module('financial_reports')));
 
-        $superAdmin = fn (): SuperAdminController => new SuperAdminController($this->pdo(), new AuditLogger($this->pdo()));
+        $superAdmin = fn (): SuperAdminController => new SuperAdminController(
+            $this->pdo(),
+            new AuditLogger($this->pdo()),
+            $this->basePath . '/storage',
+            $version,
+        );
+        $plansCtl = fn (): PlanController => new PlanController($this->pdo(), new AuditLogger($this->pdo()));
         $superOnly = [$auth, $roles([Role::SUPER_ADMIN])];
+        $r->get('/v1/public/plans', $lazy($plansCtl, 'publicIndex'));
         $r->get('/v1/super-admin/metrics', $lazy($superAdmin, 'metrics'), $superOnly);
         $r->get('/v1/super-admin/businesses', $lazy($superAdmin, 'businesses'), $superOnly);
         $r->get('/v1/super-admin/businesses/{id}', $lazy($superAdmin, 'showBusiness'), $superOnly);
         $r->patch('/v1/super-admin/businesses/{id}/status', $lazy($superAdmin, 'updateStatus'), $superOnly);
         $r->patch('/v1/super-admin/businesses/{id}/subscription', $lazy($superAdmin, 'updateSubscription'), $superOnly);
+        $r->get('/v1/super-admin/audit-logs', $lazy($superAdmin, 'auditLogs'), $superOnly);
+        $r->get('/v1/super-admin/system-health', $lazy($superAdmin, 'systemHealth'), $superOnly);
+        $subBilling = fn (): SubscriptionBillingController => new SubscriptionBillingController($this->pdo(), new AuditLogger($this->pdo()));
+        $r->get('/v1/super-admin/subscription-billing', $lazy($subBilling, 'overview'), $superOnly);
+        $r->post('/v1/super-admin/subscription-invoices', $lazy($subBilling, 'createInvoice'), $superOnly);
+        $r->post('/v1/super-admin/subscription-invoices/{id}/payments', $lazy($subBilling, 'postPayment'), $superOnly);
+        $subReminders = fn (): SubscriptionReminderController => new SubscriptionReminderController(
+            self::reminderService($this->pdo(), $this->basePath),
+            new RateLimiter($this->pdo()),
+        );
+        $r->get('/v1/super-admin/subscription-reminders/due-soon', $lazy($subReminders, 'dueSoon'), $superOnly);
+        $r->post('/v1/super-admin/subscription-reminders/send-due-soon', $lazy($subReminders, 'sendDueSoon'), $superOnly);
+        $r->post('/v1/super-admin/subscription-invoices/{id}/reminders', $lazy($subReminders, 'sendOne'), $superOnly);
+        $r->get('/v1/super-admin/plans', $lazy($plansCtl, 'index'), $superOnly);
+        $r->patch('/v1/super-admin/plans/{plan}', $lazy($plansCtl, 'update'), $superOnly);
 
         return $this->router = $r;
+    }
+
+    /** Shared by the HTTP routes and bin/send-subscription-reminders.php so both use the same mail settings. */
+    public static function reminderService(PDO $pdo, string $basePath): SubscriptionReminderService
+    {
+        return new SubscriptionReminderService($pdo, new AuditLogger($pdo), MailerFactory::fromEnv($basePath), [
+            'support_email' => Env::get('BILLING_SUPPORT_EMAIL') ?: null,
+            // .env values are single-line, so a literal "\n" in the setting marks a line break.
+            'payment_instructions' => str_replace('\n', "\n", (string) Env::get('SUBSCRIPTION_PAYMENT_INSTRUCTIONS', '')) ?: null,
+            'tenant_app_url' => Env::get('TENANT_APP_URL') ?: null,
+        ]);
     }
 
     /** Structured error log line; request bodies and auth headers are never written (PII / secrets). */

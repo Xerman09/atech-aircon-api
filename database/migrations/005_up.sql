@@ -1,0 +1,56 @@
+-- 005_up.sql — platform SaaS subscription invoices and collected fee payments ledger.
+SET time_zone = '+08:00';
+
+CREATE TABLE IF NOT EXISTS subscription_invoices (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  business_id BIGINT UNSIGNED NOT NULL,
+  invoice_number VARCHAR(40) NOT NULL,
+  plan_key ENUM('free','starter','pro','enterprise') NOT NULL,
+  billing_period_start DATE NOT NULL,
+  billing_period_end DATE NOT NULL,
+  issue_date DATE NOT NULL,
+  due_date DATE NOT NULL,
+  amount_due DECIMAL(12,2) NOT NULL,
+  amount_paid DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  balance_due DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  status ENUM('open','partially_paid','paid','overdue','void') NOT NULL DEFAULT 'open',
+  notes VARCHAR(500) NULL,
+  is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+  deleted_at DATETIME NULL,
+  deleted_by INT UNSIGNED NULL,
+  created_by INT UNSIGNED NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_by INT UNSIGNED NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_sub_invoices_number (invoice_number),
+  KEY idx_sub_invoices_biz_status_due (business_id, is_deleted, status, due_date),
+  KEY idx_sub_invoices_due_balance (is_deleted, due_date, balance_due),
+  CONSTRAINT fk_sub_invoices_business FOREIGN KEY (business_id) REFERENCES businesses(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT chk_sub_invoices_amounts CHECK (amount_due > 0 AND amount_paid >= 0 AND balance_due >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS subscription_payments (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  subscription_invoice_id BIGINT UNSIGNED NOT NULL,
+  business_id BIGINT UNSIGNED NOT NULL,
+  payment_date DATE NOT NULL,
+  amount DECIMAL(12,2) NOT NULL,
+  method ENUM('cash','gcash','bank_transfer','card','other') NOT NULL DEFAULT 'gcash',
+  reference_number VARCHAR(100) NULL,
+  or_number VARCHAR(60) NULL,
+  idempotency_key VARCHAR(100) NOT NULL,
+  notes VARCHAR(500) NULL,
+  is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+  deleted_at DATETIME NULL,
+  deleted_by INT UNSIGNED NULL,
+  created_by INT UNSIGNED NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_by INT UNSIGNED NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_sub_payments_idempotency (idempotency_key),
+  KEY idx_sub_payments_date_deleted (is_deleted, payment_date),
+  KEY idx_sub_payments_biz_date (business_id, is_deleted, payment_date),
+  CONSTRAINT fk_sub_payments_invoice FOREIGN KEY (subscription_invoice_id) REFERENCES subscription_invoices(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT fk_sub_payments_business FOREIGN KEY (business_id) REFERENCES businesses(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT chk_sub_payments_amount CHECK (amount > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

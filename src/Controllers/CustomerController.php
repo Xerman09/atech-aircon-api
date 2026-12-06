@@ -125,45 +125,55 @@ final class CustomerController
         [$lat, $lng] = self::validateCoordinates($body, $in, null, null);
         $in->validate();
 
-        $stmt = $this->pdo->prepare(
-            'INSERT INTO customers (
-                business_id, full_name, phone, email, address_line, barangay, city, province,
-                latitude, longitude, notes, created_by
-             ) VALUES (
-                :business_id, :full_name, :phone, :email, :address_line, :barangay, :city, :province,
-                :latitude, :longitude, :notes, :created_by
-             )'
-        );
-        $stmt->execute([
-            'business_id' => $businessId,
-            'full_name' => $fullName,
-            'phone' => $phone,
-            'email' => $email,
-            'address_line' => $addressLine,
-            'barangay' => $barangay,
-            'city' => $city,
-            'province' => $province,
-            'latitude' => $lat,
-            'longitude' => $lng,
-            'notes' => $notes,
-            'created_by' => $ctx->userId,
-        ]);
+        $this->pdo->beginTransaction();
+        try {
+            $stmt = $this->pdo->prepare(
+                'INSERT INTO customers (
+                    business_id, full_name, phone, email, address_line, barangay, city, province,
+                    latitude, longitude, notes, created_by
+                 ) VALUES (
+                    :business_id, :full_name, :phone, :email, :address_line, :barangay, :city, :province,
+                    :latitude, :longitude, :notes, :created_by
+                 )'
+            );
+            $stmt->execute([
+                'business_id' => $businessId,
+                'full_name' => $fullName,
+                'phone' => $phone,
+                'email' => $email,
+                'address_line' => $addressLine,
+                'barangay' => $barangay,
+                'city' => $city,
+                'province' => $province,
+                'latitude' => $lat,
+                'longitude' => $lng,
+                'notes' => $notes,
+                'created_by' => $ctx->userId,
+            ]);
 
-        $id = (int) $this->pdo->lastInsertId();
-        $code = sprintf('CUST-%04d', $id);
-        $this->pdo->prepare('UPDATE customers SET customer_code = :code WHERE business_id = :business_id AND id = :id')
-            ->execute(['code' => $code, 'business_id' => $businessId, 'id' => $id]);
+            $id = (int) $this->pdo->lastInsertId();
+            $code = sprintf('CUST-%04d', $id);
+            $this->pdo->prepare('UPDATE customers SET customer_code = :code WHERE business_id = :business_id AND id = :id')
+                ->execute(['code' => $code, 'business_id' => $businessId, 'id' => $id]);
 
-        $this->audit->log('customer.created', [
-            'business_id' => $businessId,
-            'user_id' => $ctx->userId,
-            'entity_type' => 'customer',
-            'entity_id' => $id,
-            'new' => ['customer_code' => $code, 'city' => $city, 'geotagged' => $lat !== null && $lng !== null],
-            'ip' => $request->ip,
-            'user_agent' => $request->userAgent(),
-            'request_id' => $request->requestId,
-        ]);
+            $this->audit->log('customer.created', [
+                'business_id' => $businessId,
+                'user_id' => $ctx->userId,
+                'entity_type' => 'customer',
+                'entity_id' => $id,
+                'new' => ['customer_code' => $code, 'city' => $city, 'geotagged' => $lat !== null && $lng !== null],
+                'ip' => $request->ip,
+                'user_agent' => $request->userAgent(),
+                'request_id' => $request->requestId,
+            ]);
+
+            $this->pdo->commit();
+        } catch (\Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
 
         return Response::ok(self::formatCustomer($this->findCustomerOrFail($businessId, $id)), null, 201);
     }

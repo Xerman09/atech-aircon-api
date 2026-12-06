@@ -361,7 +361,7 @@ final class ExpenseController
             throw new HttpException(500, 'storage_error', 'Unable to save receipt image.');
         }
 
-        $relativePath = "/v1/public/uploads/{$businessId}/{$filename}";
+        $storedFilename = $filename;
 
         $this->pdo->prepare(
             'UPDATE expenses
@@ -371,7 +371,7 @@ final class ExpenseController
                  updated_by = :actor
              WHERE business_id = :business_id AND id = :id AND is_deleted = 0'
         )->execute([
-            'path' => $relativePath,
+            'path' => $storedFilename,
             'mime' => $mime,
             'size' => $size,
             'actor' => $ctx->userId,
@@ -379,19 +379,60 @@ final class ExpenseController
             'id' => $id,
         ]);
 
+        $oldReceipt = is_string($existing['receipt_path'] ?? null) ? basename($existing['receipt_path']) : '';
+        if ($oldReceipt !== '' && $oldReceipt !== $filename && preg_match('/^receipt-\d+-[a-f0-9]{8,40}\.(?:jpg|png|webp)$/', $oldReceipt) === 1) {
+            $oldFullPath = $tenantDir . DIRECTORY_SEPARATOR . $oldReceipt;
+            if (is_file($oldFullPath)) {
+                @unlink($oldFullPath);
+            }
+        }
+
         $this->audit->log('expense.receipt.uploaded', [
             'business_id' => $businessId,
             'user_id' => $ctx->userId,
             'entity_type' => 'expense',
             'entity_id' => $id,
             'old' => ['receipt_path' => $existing['receipt_path']],
-            'new' => ['receipt_path' => $relativePath, 'receipt_mime' => $mime, 'receipt_size_bytes' => $size],
+            'new' => ['receipt_path' => $storedFilename, 'receipt_mime' => $mime, 'receipt_size_bytes' => $size],
             'ip' => $request->ip,
             'user_agent' => $request->userAgent(),
             'request_id' => $request->requestId,
         ]);
 
         return Response::ok(self::formatRow($this->findOrFail($businessId, $id)));
+    }
+
+    /** GET /v1/expenses/{id}/receipt — authenticated, tenant-scoped supplier receipt download. */
+    public function serveReceipt(Request $request): Response
+    {
+        $businessId = Guard::businessId($request);
+        $id = self::routeId($request->params['id'] ?? '');
+        $row = $this->findOrFail($businessId, $id);
+
+        $rawPath = is_string($row['receipt_path'] ?? null) ? trim($row['receipt_path']) : '';
+        if ($rawPath === '') {
+            throw HttpException::notFound('Receipt not found.');
+        }
+        $basename = basename($rawPath);
+        if (preg_match('/^receipt-[1-9]\d{0,18}-[a-f0-9]{16}\.(jpg|png|webp)$/', $basename) !== 1) {
+            throw HttpException::notFound('Receipt not found.');
+        }
+
+        $diskPath = rtrim($this->uploadRoot, '/\\') . DIRECTORY_SEPARATOR . $businessId . DIRECTORY_SEPARATOR . $basename;
+        if (!is_file($diskPath) || !is_readable($diskPath)) {
+            throw HttpException::notFound('Receipt not found.');
+        }
+
+        $bytes = file_get_contents($diskPath);
+        if ($bytes === false) {
+            throw HttpException::notFound('Receipt not found.');
+        }
+
+        $mime = is_string($row['receipt_mime'] ?? null) && isset(self::ALLOWED_MIME_EXT[$row['receipt_mime']])
+            ? $row['receipt_mime']
+            : 'application/octet-stream';
+
+        return Response::binary($bytes, $mime)->withHeader('Cache-Control', 'private, no-store');
     }
 
     /** @return array<string, mixed> */
@@ -428,7 +469,7 @@ final class ExpenseController
             'currency' => $row['currency'],
             'payment_method' => $row['payment_method'],
             'reference_number' => $row['reference_number'],
-            'receipt_path' => $row['receipt_path'],
+            'receipt_path' => ($row['receipt_path'] !== null && $row['receipt_path'] !== '') ? '/v1/expenses/' . (int) $row['id'] . '/receipt' : null,
             'receipt_mime' => $row['receipt_mime'],
             'receipt_size_bytes' => $row['receipt_size_bytes'] === null ? null : (int) $row['receipt_size_bytes'],
             'created_at' => Time::iso($row['created_at'] ?? null),
