@@ -30,10 +30,10 @@ final class PlanCatalog
             ],
             [
                 'key' => 'customer_crm',
-                'label' => 'Customer CRM & OpenStreetMap Geotagging',
+                'label' => 'Customer Records & Map Locations',
                 'category' => 'CRM & Field Ops',
                 'phase' => 'Phase 9',
-                'description' => 'Manual registration, GPS pin picker, and technician map navigation links.',
+                'description' => 'Add customers, pin their home on a map, and give technicians directions.',
             ],
             [
                 'key' => 'ac_registry',
@@ -61,7 +61,7 @@ final class PlanCatalog
                 'label' => 'AR Payment Posting & Ledger',
                 'category' => 'Billing & Finance',
                 'phase' => 'Phase 13',
-                'description' => 'Post partial or full Cash, GCash, and Bank Transfer payments with idempotency protection.',
+                'description' => 'Record full or partial Cash, GCash, and Bank Transfer payments, with protection against recording the same payment twice.',
             ],
             [
                 'key' => 'brand_customizer',
@@ -75,21 +75,21 @@ final class PlanCatalog
                 'label' => 'Expense Tracker & Receipt Vault',
                 'category' => 'Billing & Finance',
                 'phase' => 'Phase 14',
-                'description' => 'Log COGS parts, fuel, and overhead with private supplier receipt uploads.',
+                'description' => 'Log parts costs, fuel, and overhead, with private supplier receipt uploads.',
             ],
             [
                 'key' => 'financial_reports',
                 'label' => 'Dashboard, AR Aging & Net Income P&L',
                 'category' => 'Reports',
                 'phase' => 'Phase 15–17',
-                'description' => 'Executive KPI command center, overdue AR buckets, and Cash vs. Accrual P&L reports.',
+                'description' => 'Business summary dashboard, overdue balances by age, and profit and loss reports.',
             ],
             [
                 'key' => 'subdomain_routing',
-                'label' => 'Wildcard Subdomain & Team Scaling',
+                'label' => 'Own Web Address & Bigger Teams',
                 'category' => 'Platform',
                 'phase' => 'Phase 5',
-                'description' => 'Enable dedicated {slug}.aircon.atech.com routing and expanded multi-user operations.',
+                'description' => 'Give the shop its own web address (yourshop.aircon.atech.com) and room for more team members.',
             ],
         ];
     }

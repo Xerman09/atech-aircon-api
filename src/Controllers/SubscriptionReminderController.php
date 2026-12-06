@@ -73,7 +73,7 @@ final class SubscriptionReminderController
 
         return match ($result['outcome']) {
             'sent' => Response::ok(['reminder' => $result['reminder']], null, 201),
-            'failed' => throw new HttpException(502, 'mail_delivery_failed', 'The reminder could not be delivered: ' . $result['reason'], [
+            'failed' => throw new HttpException(502, 'mail_delivery_failed', 'The reminder email could not be sent. Please try again later; if it keeps failing, the email settings may need checking.', [
                 'reminder' => $result['reminder'],
             ]),
             default => throw match ($result['reason']) {

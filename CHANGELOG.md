@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.24.1] - 2026-12-06
+### Changed
+- Plan feature names and descriptions (`PlanCatalog`) now use plain language with no technical terms: "Customer Records & Map Locations" and "Own Web Address & Bigger Teams", and no more "idempotency", "COGS", "KPI" or `{slug}`. The `phase` field is still returned, but the portal no longer displays it.
+- A failed reminder send (`502 mail_delivery_failed`) now returns a plain message instead of the raw mail server error. The full error is still stored in `subscription_reminders.error_message`.
+
 ## [0.24.0] - 2026-12-06
 ### Added
 - Subscription payment reminders for the super admin: `GET /v1/super-admin/subscription-reminders/due-soon`, `POST /v1/super-admin/subscription-invoices/{id}/reminders` and `POST /v1/super-admin/subscription-reminders/send-due-soon`.
