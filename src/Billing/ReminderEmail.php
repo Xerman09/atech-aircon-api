@@ -82,7 +82,11 @@ final class ReminderEmail
         if ($instructions !== '') {
             $text .= "\nHow to pay:\n{$instructions}\n";
         }
-        $text .= "\nIf you have already paid, please reply with your payment reference so we can update your account.";
+        // Without a support address the email comes from a no-reply sender, so do not ask for a reply.
+        $alreadyPaid = $support !== null
+            ? "If you have already paid, please reply with your payment reference so we can update your account."
+            : 'If you have already paid, you can ignore this reminder; your account updates once the payment is recorded.';
+        $text .= "\n{$alreadyPaid}";
         if ($support !== null) {
             $text .= "\nQuestions? Contact us at {$support}.";
         }
@@ -106,7 +110,7 @@ final class ReminderEmail
             . '<p style="margin:0 0 16px;line-height:1.5">' . $e($lead) . '</p>'
             . '<table role="presentation" style="border-collapse:collapse;font-size:14px;margin:0 0 16px">' . $rows . '</table>'
             . ($instructions !== '' ? '<p style="margin:0 0 4px;font-weight:600">How to pay</p><p style="margin:0 0 16px;line-height:1.5;white-space:pre-line">' . $e($instructions) . '</p>' : '')
-            . '<p style="margin:0 0 8px;line-height:1.5">If you have already paid, please reply with your payment reference so we can update your account.</p>'
+            . '<p style="margin:0 0 8px;line-height:1.5">' . $e($alreadyPaid) . '</p>'
             . ($support !== null ? '<p style="margin:0 0 8px">Questions? Contact us at <a href="mailto:' . $e($support) . '" style="color:#0284C7">' . $e($support) . '</a>.</p>' : '')
             . ($workspaceUrl !== null ? '<p style="margin:16px 0 0"><a href="' . $e($workspaceUrl) . '" style="display:inline-block;background:#1E40AF;color:#FFFFFF;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600">Open your workspace</a></p>' : '')
             . '</div>'

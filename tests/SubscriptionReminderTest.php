@@ -252,6 +252,10 @@ return [
         assertSame('Overdue: ATech Aircon subscription SUB-00042 is 1 day past due', $late->subject);
         assertTrue(str_contains($late->text, 'Dec 11, 2026'), 'human-readable date');
         assertTrue(!str_contains($late->text, 'How to pay'), 'no empty instructions block');
+        assertTrue(!str_contains($late->text, 'please reply'), 'no reply request when there is no support address');
+        $withSupport = ReminderEmail::build($inv, ['a@shop.test'], 3, 'billing@atech.test', null, null);
+        assertTrue(str_contains($withSupport->text, 'please reply with your payment reference'), 'reply request when replies reach support');
+        assertSame('billing@atech.test', $withSupport->replyTo);
     },
 
     'mail message rejects header injection and bad addresses' => static function (): void {

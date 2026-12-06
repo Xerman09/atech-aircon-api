@@ -9,6 +9,7 @@ All notable changes to this project are documented here. Format follows [Keep a 
 - Mail layer without Composer dependencies: `App\Mail\SmtpMailer` (implicit TLS, STARTTLS, AUTH LOGIN, verified certificates), `LogMailer` (writes `.eml` files for local previews), `DisabledMailer`, `MailerFactory` and `MailMessage` (multipart text + HTML, UTF-8 subjects, rejects header injection).
 - `App\Billing\ReminderEmail` (due soon / due today / overdue wording, peso formatting, escaped HTML, RA 10173 service-message footer) and `SubscriptionReminderService`.
 - `bin/send-subscription-reminders.php` daily cron job (offsets from `REMINDER_DAYS_BEFORE` / `REMINDER_DAYS_AFTER`, at most one reminder per invoice per day).
+- Reminder emails only ask the business to reply with a payment reference when `BILLING_SUPPORT_EMAIL` is set (otherwise replies would hit the no-reply sender).
 - New settings in `.env.example`: `MAIL_*`, `BILLING_SUPPORT_EMAIL`, `SUBSCRIPTION_PAYMENT_INSTRUCTIONS`, `TENANT_APP_URL`, `REMINDER_DAYS_*`.
 
 ### Tests
