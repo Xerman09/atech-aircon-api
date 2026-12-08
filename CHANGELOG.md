@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.25.0] - 2026-12-08
+### Added
+- Reminder emails can link to the shop's own subdomain. New optional setting `TENANT_SITE_URL`, a pattern with `{slug}` such as `https://{slug}.aircon.atech.com`. When it is set, "Open your workspace" goes to `{shop}.aircon.atech.com/admin`; when it is empty, the link stays `{TENANT_APP_URL}/sites/{slug}/admin`.
+- `ReminderEmail::workspaceUrl()` builds the link; tests cover the subdomain form, the path form and the no-link case (148 passing).
+
 ## [0.24.1] - 2026-12-06
 ### Changed
 - Plan feature names and descriptions (`PlanCatalog`) now use plain language with no technical terms: "Customer Records & Map Locations" and "Own Web Address & Bigger Teams", and no more "idempotency", "COGS", "KPI" or `{slug}`. The `phase` field is still returned, but the portal no longer displays it.

@@ -35,6 +35,7 @@ final class ReminderEmail
         ?string $supportEmail,
         ?string $paymentInstructions,
         ?string $tenantAppUrl,
+        ?string $tenantSiteUrl = null,
     ): MailMessage {
         $kind = self::kindFor($daysUntilDue);
         $number = (string) $invoice['invoice_number'];
@@ -70,9 +71,7 @@ final class ReminderEmail
         ];
         $instructions = self::oneParagraph((string) $paymentInstructions);
         $support = $supportEmail !== null && $supportEmail !== '' ? $supportEmail : null;
-        $workspaceUrl = $tenantAppUrl !== null && $tenantAppUrl !== ''
-            ? rtrim($tenantAppUrl, '/') . '/sites/' . rawurlencode((string) $invoice['business_slug']) . '/admin'
-            : null;
+        $workspaceUrl = self::workspaceUrl((string) $invoice['business_slug'], $tenantAppUrl, $tenantSiteUrl);
 
         // Plain-text part
         $text = "Hi {$greetingName},\n\n{$lead}\n\n";
@@ -118,6 +117,22 @@ final class ReminderEmail
             . '</div></body></html>';
 
         return new MailMessage($recipients, $subject, $text, $html, $support);
+    }
+
+    /**
+     * Shop admin link. A `{slug}` pattern (TENANT_SITE_URL, e.g. https://{slug}.aircon.atech.com) gives the shop's own
+     * subdomain; otherwise the path form on the tenant app (TENANT_APP_URL/sites/{slug}/admin). Null when neither is set.
+     */
+    public static function workspaceUrl(string $slug, ?string $tenantAppUrl, ?string $tenantSiteUrl = null): ?string
+    {
+        $safe = rawurlencode($slug);
+        if ($tenantSiteUrl !== null && str_contains($tenantSiteUrl, '{slug}')) {
+            return rtrim(str_replace('{slug}', $safe, $tenantSiteUrl), '/') . '/admin';
+        }
+        if ($tenantAppUrl === null || $tenantAppUrl === '') {
+            return null;
+        }
+        return rtrim($tenantAppUrl, '/') . '/sites/' . $safe . '/admin';
     }
 
     public static function money(float $amount): string

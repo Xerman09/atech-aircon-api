@@ -256,6 +256,17 @@ return [
         $withSupport = ReminderEmail::build($inv, ['a@shop.test'], 3, 'billing@atech.test', null, null);
         assertTrue(str_contains($withSupport->text, 'please reply with your payment reference'), 'reply request when replies reach support');
         assertSame('billing@atech.test', $withSupport->replyTo);
+        $sub = ReminderEmail::build($inv, ['a@shop.test'], 3, null, null, 'https://app.atech.test', 'https://{slug}.aircon.atech.com/');
+        assertTrue(str_contains($sub->text, 'Your workspace: https://shop.aircon.atech.com/admin'), 'subdomain workspace link');
+        assertTrue(!str_contains($sub->text, '/sites/'), 'no path-form link when subdomains are on');
+    },
+
+    'workspace link picks subdomain or path form' => static function (): void {
+        assertSame('https://cool-air.aircon.atech.com/admin', ReminderEmail::workspaceUrl('cool-air', 'https://app.test', 'https://{slug}.aircon.atech.com'));
+        assertSame('http://cool-air.localhost:3012/admin', ReminderEmail::workspaceUrl('cool-air', null, 'http://{slug}.localhost:3012'));
+        assertSame('https://app.test/sites/cool-air/admin', ReminderEmail::workspaceUrl('cool-air', 'https://app.test/', 'https://aircon.atech.com'));
+        assertSame('https://app.test/sites/cool-air/admin', ReminderEmail::workspaceUrl('cool-air', 'https://app.test', null));
+        assertSame(null, ReminderEmail::workspaceUrl('cool-air', null, null));
     },
 
     'mail message rejects header injection and bad addresses' => static function (): void {

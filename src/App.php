@@ -281,6 +281,7 @@ final class App
             // .env values are single-line, so a literal "\n" in the setting marks a line break.
             'payment_instructions' => str_replace('\n', "\n", (string) Env::get('SUBSCRIPTION_PAYMENT_INSTRUCTIONS', '')) ?: null,
             'tenant_app_url' => Env::get('TENANT_APP_URL') ?: null,
+            'tenant_site_url' => Env::get('TENANT_SITE_URL') ?: null,
         ]);
     }
 

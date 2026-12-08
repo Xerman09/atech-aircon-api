@@ -1,7 +1,7 @@
 {
   "name": "atech/aircon-api",
   "description": "ATech Aircon multi-tenant REST API (Vanilla PHP + MySQL).",
-  "version": "0.24.1",
+  "version": "0.25.0",
   "type": "project",
   "license": "proprietary",
   "require": {

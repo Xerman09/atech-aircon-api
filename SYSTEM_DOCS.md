@@ -1,6 +1,6 @@
 # ATech Aircon — API System Documentation
 
-**Version:** 0.24.1
+**Version:** 0.25.0
 
 ## Overview
 Vanilla PHP 8.4+ (`strict_types=1`) + MySQL/MariaDB REST API for the ATech Aircon Multi-Tenant Sales & Servicing SaaS Platform. Production: Hostinger, `https://api.aircon.dm3system.com/v1`.
@@ -116,7 +116,7 @@ All responses use `{ success, data, meta, error }`; errors are `{ code, message,
 ### Subscription payment reminders (0.24.0)
 
 - **Who gets the email:** every active `business_admin` of the business plus `businesses.email`, de-duplicated, at most 5 addresses. Replies go to `BILLING_SUPPORT_EMAIL`.
-- **Wording by timing:** "due in N days" before the due date, "due today" on it, "N days past due" after it. Amounts are formatted as pesos (`₱1,999.00`), dates as `Dec 11, 2026`. The email includes `SUBSCRIPTION_PAYMENT_INSTRUCTIONS` (use a literal `\n` for line breaks) and a link to the tenant workspace when `TENANT_APP_URL` is set.
+- **Wording by timing:** "due in N days" before the due date, "due today" on it, "N days past due" after it. Amounts are formatted as pesos (`₱1,999.00`), dates as `Dec 11, 2026`. The email includes `SUBSCRIPTION_PAYMENT_INSTRUCTIONS` (use a literal `\n` for line breaks) and a link to the shop's admin workspace: `{TENANT_SITE_URL}/admin` when `TENANT_SITE_URL` holds a `{slug}` pattern (e.g. `https://{slug}.aircon.atech.com`, for wildcard subdomains), otherwise `{TENANT_APP_URL}/sites/{slug}/admin`; no link when neither is set.
 - **Log:** every attempt, sent or failed, is a row in `subscription_reminders` (migration 006) and an audit entry `super_admin.subscription_reminder.sent|failed`.
 - **Automatic reminders:** run `php bin/send-subscription-reminders.php` once a day from cron (for example `0 8 * * *`, server time Asia/Manila). It reminds invoices exactly `REMINDER_DAYS_BEFORE` days before the due date (default `7,3,1`), on the due date, and `REMINDER_DAYS_AFTER` days after it (default `1,7,14`). Each invoice gets at most one reminder per day, so re-running is safe. Exit code 1 when any send failed.
 - **Mail drivers (`MAIL_DRIVER`):** `smtp` sends through `MAIL_HOST`/`MAIL_PORT` with `MAIL_ENCRYPTION` `ssl` (465), `tls` (STARTTLS, 587) or `none`, authenticating with `MAIL_USERNAME`/`MAIL_PASSWORD` (Hostinger: `smtp.hostinger.com`, 465, `ssl`). `log` writes `.eml` files to `storage/mail/` (or `MAIL_LOG_DIR`) for local previews. With `APP_ENV=production` the `log` driver is disabled and every send fails with a clear error, so a misconfigured server never looks like it sent mail.

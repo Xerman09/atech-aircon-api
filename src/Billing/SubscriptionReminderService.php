@@ -20,7 +20,7 @@ final class SubscriptionReminderService
     public const MAX_BATCH = 100;
 
     /**
-     * @param array{support_email?: ?string, payment_instructions?: ?string, tenant_app_url?: ?string} $settings
+     * @param array{support_email?: ?string, payment_instructions?: ?string, tenant_app_url?: ?string, tenant_site_url?: ?string} $settings
      */
     public function __construct(
         private readonly PDO $pdo,
@@ -97,6 +97,7 @@ final class SubscriptionReminderService
                 $this->settings['support_email'] ?? null,
                 $this->settings['payment_instructions'] ?? null,
                 $this->settings['tenant_app_url'] ?? null,
+                $this->settings['tenant_site_url'] ?? null,
             );
             $this->mailer->send($message);
         } catch (MailException $e) {
