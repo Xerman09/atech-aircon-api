@@ -12,6 +12,7 @@ use App\Registration\SlugPolicy;
 use App\Security\BotVerifier;
 use App\Security\RateLimiter;
 use App\Support\Input;
+use App\Support\PhProvinces;
 use finfo;
 
 final class RegistrationController
@@ -75,8 +76,22 @@ final class RegistrationController
             'password' => $in->password('password', 1, 256),
             'city' => $in->string('city', true, 100),
             'barangay' => $in->string('barangay', false, 100),
+            'address_line' => $in->string('address_line', false, 255),
+            'province' => $in->string('province', false, 100),
+            'postal_code' => $in->string('postal_code', false, 10),
             'plan' => $in->oneOf('plan', self::PLANS, 'free'),
         ];
+        if ($data['province'] !== null) {
+            $province = PhProvinces::canonical($data['province']);
+            if ($province === null) {
+                $in->addError('province', 'Choose a province from the list.');
+            } else {
+                $data['province'] = $province;
+            }
+        }
+        if ($data['postal_code'] !== null && preg_match('/^\d{4}$/', $data['postal_code']) !== 1) {
+            $in->addError('postal_code', 'Enter the 4-digit postal code.');
+        }
         $in->accepted('accept_terms', 'Please accept the Terms of Service and Privacy Policy.');
         if ($data['slug'] !== null && ($err = SlugPolicy::formatError($data['slug'])) !== null) {
             $in->addError('slug', $err);
@@ -95,7 +110,7 @@ final class RegistrationController
             throw new HttpException(409, 'slug_taken', 'That page address was already taken. Please choose another.', ['fields' => ['slug' => 'This address is already taken.']]);
         }
 
-        /** @var array{business_name: string, slug: string, owner_name: string, email: string, phone: string, password: string, city: string, barangay: ?string, plan: string} $data */
+        /** @var array{business_name: string, slug: string, owner_name: string, email: string, phone: string, password: string, city: string, barangay: ?string, address_line: ?string, province: ?string, postal_code: ?string, plan: string} $data */
         $result = $this->service->register($data, $request, $logo, $this->uploadRoot);
         return Response::ok([
             'business' => $result['business'],

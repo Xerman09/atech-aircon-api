@@ -33,7 +33,7 @@ final class RegistrationService
     }
 
     /**
-     * @param array{business_name: string, slug: string, owner_name: string, email: string, phone: string, password: string, city: string, barangay: ?string, plan: string} $data
+     * @param array{business_name: string, slug: string, owner_name: string, email: string, phone: string, password: string, city: string, barangay: ?string, address_line?: ?string, province?: ?string, postal_code?: ?string, plan: string} $data
      * @param ?array{tmp_name: string, ext: string, mime: string, size: int} $logo
      * @return array{business: array{id: int, slug: string, name: string, status: string, plan: string, logo_path: ?string}, owner: array{id: int, email: string}}
      */
@@ -46,11 +46,12 @@ final class RegistrationService
         $this->pdo->beginTransaction();
         try {
             $this->pdo->prepare(
-                "INSERT INTO businesses (slug, name, status, subscription_plan, subscription_status, email, phone, barangay, city)
-                 VALUES (:slug, :name, 'pending', :plan, 'trialing', :email, :phone, :barangay, :city)"
+                "INSERT INTO businesses (slug, name, status, subscription_plan, subscription_status, email, phone, address_line, barangay, city, province, postal_code)
+                 VALUES (:slug, :name, 'pending', :plan, 'trialing', :email, :phone, :address_line, :barangay, :city, :province, :postal_code)"
             )->execute([
                 'slug' => $data['slug'], 'name' => $data['business_name'], 'plan' => $data['plan'], 'email' => $data['email'],
                 'phone' => $data['phone'], 'barangay' => $data['barangay'], 'city' => $data['city'],
+                'address_line' => $data['address_line'] ?? null, 'province' => $data['province'] ?? null, 'postal_code' => $data['postal_code'] ?? null,
             ]);
             $businessId = (int) $this->pdo->lastInsertId();
 

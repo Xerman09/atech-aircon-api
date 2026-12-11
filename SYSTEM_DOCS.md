@@ -146,6 +146,7 @@ All responses use `{ success, data, meta, error }`; errors are `{ code, message,
 ## Registration (Phase 4)
 - `Registration\SlugPolicy`: 3–40 chars, lowercase letters/digits/single hyphens, reserved names blocked (`www`, `api`, `admin`, `super-admin`, `sites`, ...). Soft-deleted businesses keep their slug.
 - `Registration\RegistrationService`: inserts business (`status = pending`, `subscription_status = trialing`) + owner, sets `created_by`, records `terms_version`, `terms_accepted_at`, `terms_accepted_ip` (migration 003), writes `business.registered` to the audit log. A slug race on the unique index returns 409.
+- Address on sign-up: `address_line`, `barangay`, `city` (required), `province` (checked against `Support\PhProvinces`, stored in its standard spelling) and `postal_code` (4 digits). These are the same columns the storefront settings edit and the booking page shows.
 - Only whitelisted fields are read; `status`, `role`, `business_id` in the body are ignored.
 - Pending businesses can sign in (Phase 2 rules) but are hidden from the directory until approved (Phase 6).
 - Bot protection: `Security\TurnstileVerifier` (`TURNSTILE_SECRET_KEY`). Skipped when the secret is empty outside production; required in production.

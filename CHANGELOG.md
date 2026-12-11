@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.26.0] - 2026-12-11
+### Added
+- `POST /v1/public/register` now saves the full business address: `address_line` (optional, up to 255 characters), `barangay`, `city`, `province` and `postal_code` (optional, exactly 4 digits). Before, only city and barangay were saved.
+- `province` must be one of the 82 provinces or Metro Manila (`App\Support\PhProvinces`). Case and extra spaces are ignored, and the standard spelling is stored, so "  pangasinan " is saved as "Pangasinan".
+- `barangay` and `province` stay optional in the API so older clients keep working; the sign-up form requires them.
+- Tests: full address saved, unknown province and bad postal code rejected, province list (151 passing).
+
 ## [0.25.0] - 2026-12-08
 ### Added
 - Reminder emails can link to the shop's own subdomain. New optional setting `TENANT_SITE_URL`, a pattern with `{slug}` such as `https://{slug}.aircon.atech.com`. When it is set, "Open your workspace" goes to `{shop}.aircon.atech.com/admin`; when it is empty, the link stays `{TENANT_APP_URL}/sites/{slug}/admin`.

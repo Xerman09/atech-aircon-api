@@ -102,6 +102,25 @@ return [
         assertSame('slug_taken', $res->body['error']['code']);
         assertTrue(isset($res->body['error']['details']['fields']['slug']), 'missing slug field error');
     },
+    'saves the full business address' => function () use ($post, $valid, $pdo): void {
+        $res = $post($valid(['slug' => 'rosales-cool', 'email' => 'addr@x.test', 'address_line' => '  12 Rizal St., Purok 3 ', 'barangay' => 'Carmen West', 'city' => 'Rosales', 'province' => '  pangasinan ', 'postal_code' => '2441']));
+        assertSame(201, $res->status, json_encode($res->body));
+        $row = $pdo->query("SELECT address_line, barangay, city, province, postal_code FROM businesses WHERE slug = 'rosales-cool'")->fetch();
+        assertSame(['address_line' => '12 Rizal St., Purok 3', 'barangay' => 'Carmen West', 'city' => 'Rosales', 'province' => 'Pangasinan', 'postal_code' => '2441'], $row);
+    },
+    'rejects an unknown province and a bad postal code' => function () use ($post, $valid): void {
+        $res = $post($valid(['slug' => 'bad-addr', 'email' => 'bad-addr@x.test', 'province' => 'Atlantis', 'postal_code' => '24A1']));
+        assertSame(422, $res->status);
+        $fields = $res->body['error']['details']['fields'];
+        assertSame('Choose a province from the list.', $fields['province']);
+        assertSame('Enter the 4-digit postal code.', $fields['postal_code']);
+    },
+    'province list has 82 provinces plus Metro Manila' => function (): void {
+        assertSame(83, count(\App\Support\PhProvinces::ALL));
+        assertSame(83, count(array_unique(\App\Support\PhProvinces::ALL)));
+        assertSame('Metro Manila', \App\Support\PhProvinces::canonical('metro  manila'));
+        assertSame(null, \App\Support\PhProvinces::canonical('Manila'));
+    },
     'validates every field and reports all errors at once' => function () use ($post): void {
         $res = $post(['business_name' => 'X', 'slug' => 'Bad Slug', 'email' => 'nope', 'phone' => '12', 'password' => 'short', 'plan' => 'platinum', 'accept_terms' => 'yes']);
         assertSame(422, $res->status);
@@ -136,7 +155,7 @@ return [
     },
     'registration is audited and the chain stays valid' => function () use ($pdo): void {
         $count = (int) $pdo->query("SELECT COUNT(*) FROM audit_logs WHERE action = 'business.registered'")->fetchColumn();
-        assertSame(2, $count);
+        assertSame(3, $count, 'one entry per successful sign-up above (cool-breeze, rosales-cool, the logo sign-up)');
         assertSame(null, (new AuditLogger($pdo))->verifyChain());
     },
     'production refuses registration without a bot secret' => function () use ($pdo, $valid): void {
