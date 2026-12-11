@@ -17,7 +17,7 @@ if ($name === null || $email === null || filter_var($email, FILTER_VALIDATE_EMAI
 }
 fwrite(STDERR, 'Password: ');
 $password = rtrim((string) fgets(STDIN), "\r\n");
-if (($err = PasswordHasher::policyError($password)) !== null) {
+if (($err = PasswordHasher::policyError($password, [$name, $email])) !== null) {
     fwrite(STDERR, PHP_EOL . $err . PHP_EOL);
     exit(1);
 }

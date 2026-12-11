@@ -90,9 +90,17 @@ return [
         assertTrue(PasswordHasher::verify('CorrectHorse9', $hash), 'verify failed');
         assertTrue(!PasswordHasher::verify('wrong', $hash), 'wrong password verified');
         assertTrue(PasswordHasher::needsRehash(password_hash('x', PASSWORD_BCRYPT, ['cost' => 4])) === defined('PASSWORD_ARGON2ID'), 'rehash detection');
-        assertTrue(PasswordHasher::policyError('short1') !== null, 'short accepted');
-        assertTrue(PasswordHasher::policyError('onlyletterspass') !== null, 'no digit accepted');
-        assertSame(null, PasswordHasher::policyError('Aircon2026x'));
+        assertSame('Password must be at least 12 characters.', PasswordHasher::policyError('Short#1a'));
+        foreach (['aircon#2026pass', 'AIRCON#2026PASS', 'Aircon#Cooling!', 'Aircon2026Pass1'] as $weak) {
+            assertSame('Password must include an uppercase letter, a lowercase letter, a number and a symbol.', PasswordHasher::policyError($weak), $weak);
+        }
+        assertSame(null, PasswordHasher::policyError('Aircon#2026Pass'));
+        assertSame(null, PasswordHasher::policyError('Ñandú#2026Passé'));
+        $me = ['Maria', null, 'Dela Cruz', 'cool.breeze@example.test'];
+        foreach (['Maria#2026Pass', 'xCRUZ#2026Pass', 'Breeze#2026Pass'] as $mine) {
+            assertSame('Password must not contain your name or email.', PasswordHasher::policyError($mine, $me), $mine);
+        }
+        assertSame(null, PasswordHasher::policyError('Aircon#2026Pass', $me));
     },
     'crypto round-trips and detects tampering' => function (): void {
         $c = new Crypto(Crypto::generateKey());

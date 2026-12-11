@@ -22,7 +22,7 @@ Vanilla PHP 8.4+ (`strict_types=1`) + MySQL/MariaDB REST API for the ATech Airco
 1. Copy `.env.example` to `.env` and set DB credentials.
 2. Set `APP_KEY` (see `.env.example`).
 3. Apply migrations: `php bin/migrate.php up` (also `down [steps]`, `status`). Creates `DB_NAME` if missing.
-4. Create the first super admin: `php bin/create-super-admin.php "Full Name" admin@example.com` (password read from STDIN; 10+ chars, letter + digit).
+4. Create the first super admin: `php bin/create-super-admin.php "Full Name" admin@example.com` (password read from STDIN; same policy as sign-up: 12+ characters with an uppercase letter, a lowercase letter, a number and a symbol, and not containing the admin's name or email).
 5. Local dev server: `php -S localhost:8000 -t public public/index.php`
 
 ## HTTP API (Phase 2)
@@ -75,7 +75,7 @@ All responses use `{ success, data, meta, error }`; errors are `{ code, message,
 | GET | `/v1/reports/financials` | bearer + tenant | Date-filtered Sales (Unit Sales vs. Servicing vs. Parts), Expense (by category: COGS/Parts, Fuel/Field Ops, Overhead), and Profit & Loss (`Gross Sales - Total Expenses = Net Income`) with `basis=accrual|cash` toggle |
 | GET | `/v1/public/providers` | public | Directory of active businesses. Query: `q` (name), `city`, `barangay` (address or `settings.coverage_areas`), `page`, `per_page` (max 50). Meta: `page, per_page, total, total_pages`. 120 req/min per IP. |
 | GET | `/v1/public/slugs/{slug}` | public | `{ slug, available, reason }` for the registration form. 60 req/min per IP. |
-| POST | `/v1/public/register` | public | Creates a `pending` business and its first `business_admin` (one transaction). Accepts `application/json` or `multipart/form-data` with optional `logo` image (`JPEG`/`PNG`/`WebP <= 5MB`). Owner name as `owner_first_name`, optional `owner_middle_name`, `owner_last_name`, optional `owner_suffix` (Jr., Sr., II, III, IV, V), or a single legacy `owner_name`. Returns 201 with `login_path` and `logo_path`. Limit `RATE_LIMIT_REGISTER_PER_HOUR` per IP. |
+| POST | `/v1/public/register` | public | Creates a `pending` business and its first `business_admin` (one transaction). Accepts `application/json` or `multipart/form-data` with optional `logo` image (`JPEG`/`PNG`/`WebP <= 5MB`). Password: 12+ characters with an uppercase letter, a lowercase letter, a number and a symbol, and no 3+ letter word from the owner's name or email (`PasswordHasher::policyError`). Owner name as `owner_first_name`, optional `owner_middle_name`, `owner_last_name`, optional `owner_suffix` (Jr., Sr., II, III, IV, V), or a single legacy `owner_name`. Returns 201 with `login_path` and `logo_path`. Limit `RATE_LIMIT_REGISTER_PER_HOUR` per IP. |
 | GET | `/v1/public/businesses/{slug}` | public | Storefront profile for active or pending businesses (404 otherwise); public fields + storefront settings |
 | POST | `/v1/public/businesses/{slug}/inquiries` | public | Submit a customer booking/inquiry lead tagged with `business_id`; requires RA 10173 `consent_given: true`, rate-limited (`RATE_LIMIT_INQUIRY_PER_HOUR`, default 20/hr), optional Turnstile check, audit logged |
 | GET | `/v1/public/providers/locations` | public | Cities with barangays (from addresses + coverage areas of active tenants) for searchable filters |

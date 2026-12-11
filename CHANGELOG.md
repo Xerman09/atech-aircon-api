@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.29.0] - 2026-12-11
+### Changed
+- Stronger password policy for sign-up and `bin/create-super-admin.php` (`PasswordHasher::policyError`): at least 12 characters (was 10) with an uppercase letter, a lowercase letter, a number and a symbol, and no word of 3+ letters from the person's own name or email. Matches the live checklist on the marketing site's `/register`. Existing passwords are not affected; the rules apply when a password is set.
+
 ## [0.28.0] - 2026-12-11
 ### Added
 - Migration `007`: nullable `first_name`, `middle_name`, `last_name` and `name_suffix` columns on `users` (`007_down.sql` drops them; `full_name` is unchanged).

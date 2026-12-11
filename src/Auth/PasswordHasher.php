@@ -35,13 +35,35 @@ final class PasswordHasher
     }
 
     /** Minimum policy for new passwords: 10+ chars with a letter and a digit. Returns an error message or null. */
-    public static function policyError(string $password): ?string
+    public const MIN_LENGTH = 12;
+
+    /**
+     * Sign-up password policy, mirrored by marketing-site PASSWORD_RULES: at least 12 characters with an
+     * uppercase letter, a lowercase letter, a number and a symbol, and none of the owner's own words.
+     *
+     * @param list<?string> $personal the owner's name parts and email; words of 3+ letters may not appear in the password
+     */
+    public static function policyError(string $password, array $personal = []): ?string
     {
-        if (mb_strlen($password) < 10) {
-            return 'Password must be at least 10 characters.';
+        if (mb_strlen($password) < self::MIN_LENGTH) {
+            return 'Password must be at least ' . self::MIN_LENGTH . ' characters.';
         }
-        if (preg_match('/[A-Za-z]/', $password) !== 1 || preg_match('/\d/', $password) !== 1) {
-            return 'Password must contain at least one letter and one number.';
+        foreach (['/\p{Lu}/u', '/\p{Ll}/u', '/\p{N}/u', '/[^\p{L}\p{N}\s]/u'] as $pattern) {
+            if (preg_match($pattern, $password) !== 1) {
+                return 'Password must include an uppercase letter, a lowercase letter, a number and a symbol.';
+            }
+        }
+        $lower = mb_strtolower($password);
+        foreach ($personal as $value) {
+            if ($value === null) {
+                continue;
+            }
+            $value = str_contains($value, '@') ? strstr($value, '@', true) : $value;
+            foreach (preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($value)) ?: [] as $word) {
+                if (mb_strlen($word) >= 3 && str_contains($lower, $word)) {
+                    return 'Password must not contain your name or email.';
+                }
+            }
         }
         return null;
     }

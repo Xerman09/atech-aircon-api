@@ -134,7 +134,7 @@ final class RegistrationController
         if ($data['slug'] !== null && ($err = SlugPolicy::formatError($data['slug'])) !== null) {
             $in->addError('slug', $err);
         }
-        if ($data['password'] !== null && ($err = PasswordHasher::policyError($data['password'])) !== null) {
+        if ($data['password'] !== null && ($err = PasswordHasher::policyError($data['password'], [$data['owner_first_name'], $data['owner_middle_name'], $data['owner_last_name'], $data['owner_name'], $data['email']])) !== null) {
             $in->addError('password', $err);
         }
         $logo = $this->validateOptionalLogo($request->files['logo'] ?? null, $in);

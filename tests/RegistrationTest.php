@@ -45,7 +45,7 @@ $valid = static fn (array $over = []): array => $over + [
     'owner_name' => 'Maria Santos',
     'email' => 'Maria@CoolBreeze.test',
     'phone' => '0917 123 4567',
-    'password' => 'Aircon2026pass',
+    'password' => 'Aircon#2026Pass',
     'city' => 'Marikina',
     'barangay' => 'Malanday',
     'plan' => 'starter',
@@ -87,7 +87,7 @@ return [
         assertSame($row['id'], $row['created_by']);
     },
     'new owner can sign in to the pending workspace' => function () use ($app): void {
-        $res = $app->handle(new Request('POST', '/v1/auth/login', [], [], (string) json_encode(['email' => 'maria@coolbreeze.test', 'password' => 'Aircon2026pass', 'business_slug' => 'cool-breeze']), '10.4.0.1'));
+        $res = $app->handle(new Request('POST', '/v1/auth/login', [], [], (string) json_encode(['email' => 'maria@coolbreeze.test', 'password' => 'Aircon#2026Pass', 'business_slug' => 'cool-breeze']), '10.4.0.1'));
         assertSame(200, $res->status);
         assertSame('business_admin', $res->body['data']['user']['role']);
         assertSame('pending', $res->body['data']['user']['business']['status']);
@@ -149,6 +149,15 @@ return [
         assertSame(201, $res->status, json_encode($res->body));
         $row = $pdo->query("SELECT full_name, first_name, middle_name, last_name, name_suffix FROM users WHERE email = 'parts@x.test'")->fetch();
         assertSame(['full_name' => 'Juan Santos Dela Cruz Jr.', 'first_name' => 'Juan', 'middle_name' => 'Santos', 'last_name' => 'Dela Cruz', 'name_suffix' => 'Jr.'], $row);
+    },
+    'rejects a password with the owner name or email in it' => function () use ($post, $valid): void {
+        foreach (['Santos#2026Pass', 'xMARIA#2026Pass'] as $pw) {
+            $res = $post($valid(['slug' => 'mine-pw', 'email' => 'maria@coolbreeze.test', 'password' => $pw]));
+            assertSame(422, $res->status, $pw);
+            assertSame('Password must not contain your name or email.', $res->body['error']['details']['fields']['password'], $pw);
+        }
+        $res = $post($valid(['slug' => 'weak-pw', 'password' => 'aircon2026pass']));
+        assertSame('Password must include an uppercase letter, a lowercase letter, a number and a symbol.', $res->body['error']['details']['fields']['password']);
     },
     'rejects missing or invalid name parts' => function () use ($post, $valid): void {
         $body = $valid(['slug' => 'bad-parts', 'email' => 'bad-parts@x.test', 'owner_first_name' => 'Juan2', 'owner_last_name' => '', 'owner_suffix' => 'Esq.']);
