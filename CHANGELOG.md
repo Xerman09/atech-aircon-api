@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.30.0] - 2026-12-11
+### Added
+- `GET /v1/public/geo/reverse?lat=&lng=` for "Use my current location" on the sign-up form. Rounds the point to about 10 metres, looks up the address through OpenStreetMap Nominatim (`Support\NominatimGeocoder`, configurable with `NOMINATIM_URL` and `GEOCODER_USER_AGENT`) and matches it to the PSGC lists with `PhAddress::locate`, returning `{ province, city, barangay, postal_code }` with null for any part it could not match. Points outside the Philippines get 422; a failed lookup gets 503. Rate limited to 10 a minute per visitor and to `GEOCODER_PER_SECOND` (default 1, Nominatim's limit) across all visitors. The point is never stored or logged.
+- `PhAddress::placeKey`: loose name matching (case, accents, brackets, "City of", "Sto."/"Sta.", Uno/Dos/Tres and roman numerals).
+
 ## [0.29.0] - 2026-12-11
 ### Changed
 - Stronger password policy for sign-up and `bin/create-super-admin.php` (`PasswordHasher::policyError`): at least 12 characters (was 10) with an uppercase letter, a lowercase letter, a number and a symbol, and no word of 3+ letters from the person's own name or email. Matches the live checklist on the marketing site's `/register`. Existing passwords are not affected; the rules apply when a password is set.

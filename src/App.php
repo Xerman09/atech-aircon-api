@@ -22,6 +22,7 @@ use App\Controllers\InvoiceController;
 use App\Controllers\PaymentController;
 use App\Controllers\PlanController;
 use App\Controllers\PublicInquiryController;
+use App\Controllers\GeoController;
 use App\Controllers\RegistrationController;
 use App\Controllers\ReportController;
 use App\Controllers\ServiceLogController;
@@ -39,6 +40,8 @@ use App\Http\Request;
 use App\Http\Response;
 use App\Http\Router;
 use App\Security\RateLimiter;
+use App\Support\NominatimGeocoder;
+use App\Support\ReverseGeocoder;
 use Closure;
 use PDO;
 use Throwable;
@@ -52,8 +55,12 @@ final class App
     private readonly Cors $cors;
 
     /** @param Closure(): PDO $connect lazy so /health can report a DB outage instead of crashing */
-    public function __construct(private readonly Closure $connect, private readonly string $basePath, private ?BotVerifier $bot = null)
+    public function __construct(private readonly Closure $connect, private readonly string $basePath, private ?BotVerifier $bot = null, private ?ReverseGeocoder $geocoder = null)
     {
+        $this->geocoder ??= new NominatimGeocoder(
+            (string) Env::get('NOMINATIM_URL', 'https://nominatim.openstreetmap.org'),
+            (string) Env::get('GEOCODER_USER_AGENT', 'ATechAircon/1.0 (+https://aircon-atech.vercel.app)'),
+        );
         $this->bot ??= new TurnstileVerifier((string) Env::get('TURNSTILE_SECRET_KEY', ''));
         $this->cors = Cors::fromCsv(
             (string) Env::get('CORS_ALLOWED_ORIGINS', 'https://aircon-atech.vercel.app,https://aircon-atech-app.vercel.app,https://aircon.atech.com'),
@@ -174,6 +181,8 @@ final class App
         );
         $r->get('/v1/public/slugs/{slug}', $lazy($registration, 'checkSlug'));
         $r->post('/v1/public/register', $lazy($registration, 'register'));
+        $geo = fn (): GeoController => new GeoController($this->geocoder, new RateLimiter($this->pdo()), max(1, (int) Env::get('GEOCODER_PER_SECOND', '1')));
+        $r->get('/v1/public/geo/reverse', $lazy($geo, 'reverse'));
         $businessCtl = fn (): BusinessController => new BusinessController($this->pdo(), new AuditLogger($this->pdo()), $uploadRoot, $maxUploadBytes);
 
         // Plan entitlements (plan_definitions.modules_json): appended after tenant scoping on every module route.
