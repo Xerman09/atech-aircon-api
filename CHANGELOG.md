@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.27.1] - 2026-12-11
+### Fixed
+- `data/ph-address.json`: 18 town names and 439 barangay names had a garbled n-tilde from the source ("Las PiÃ±as" instead of "Las Piñas"). The build script now repairs them, so "City of Las Piñas" and "Peñarrubia" match. Test added.
+
 ## [0.27.0] - 2026-12-11
 ### Added
 - `data/ph-address.json`: every province (plus Metro Manila), city or municipality and barangay from the PSGC (Philippine Statistics Authority) lists, about 0.5 MB. Built by `marketing-site/scripts/build-ph-address.py`. Independent and highly urbanised cities (Cebu City, Baguio, Davao City and others) are listed under the province they sit in; Manila's districts are folded into City of Manila.

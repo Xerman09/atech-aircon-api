@@ -139,6 +139,8 @@ return [
         assertSame([], \App\Support\PhAddress::check('Metro Manila', 'City of Manila', 'Barangay 1')['errors']);
         assertSame([], \App\Support\PhAddress::check('Benguet', 'City of Baguio', null)['errors']);
         assertSame([], \App\Support\PhAddress::check('Davao del Sur', 'City of Davao', null)['errors']);
+        assertSame('City of Las Piñas', \App\Support\PhAddress::check('Metro Manila', 'city of las piñas', null)['city']);
+        assertSame(false, str_contains((string) file_get_contents(dirname(__DIR__) . '/data/ph-address.json'), 'Ã'), 'garbled ñ in place names');
     },
     'province list has 82 provinces plus Metro Manila' => function (): void {
         assertSame(83, count(\App\Support\PhProvinces::ALL));
