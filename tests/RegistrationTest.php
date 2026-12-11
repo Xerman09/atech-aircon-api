@@ -142,6 +142,24 @@ return [
         assertSame('City of Las Piñas', \App\Support\PhAddress::check('Metro Manila', 'city of las piñas', null)['city']);
         assertSame(false, str_contains((string) file_get_contents(dirname(__DIR__) . '/data/ph-address.json'), 'Ã'), 'garbled ñ in place names');
     },
+    'saves the owner name in parts and builds the full name' => function () use ($post, $valid, $pdo): void {
+        $body = $valid(['slug' => 'name-parts', 'email' => 'parts@x.test', 'owner_first_name' => ' Juan ', 'owner_middle_name' => 'Santos', 'owner_last_name' => 'Dela Cruz', 'owner_suffix' => 'Jr.']);
+        unset($body['owner_name']);
+        $res = $post($body);
+        assertSame(201, $res->status, json_encode($res->body));
+        $row = $pdo->query("SELECT full_name, first_name, middle_name, last_name, name_suffix FROM users WHERE email = 'parts@x.test'")->fetch();
+        assertSame(['full_name' => 'Juan Santos Dela Cruz Jr.', 'first_name' => 'Juan', 'middle_name' => 'Santos', 'last_name' => 'Dela Cruz', 'name_suffix' => 'Jr.'], $row);
+    },
+    'rejects missing or invalid name parts' => function () use ($post, $valid): void {
+        $body = $valid(['slug' => 'bad-parts', 'email' => 'bad-parts@x.test', 'owner_first_name' => 'Juan2', 'owner_last_name' => '', 'owner_suffix' => 'Esq.']);
+        unset($body['owner_name']);
+        $res = $post($body);
+        assertSame(422, $res->status);
+        $fields = $res->body['error']['details']['fields'];
+        assertSame('Use letters, spaces, hyphens, apostrophes and periods only.', $fields['owner_first_name']);
+        assertSame('This field is required.', $fields['owner_last_name']);
+        assertSame('Choose a suffix from the list.', $fields['owner_suffix']);
+    },
     'province list has 82 provinces plus Metro Manila' => function (): void {
         assertSame(83, count(\App\Support\PhProvinces::ALL));
         assertSame(83, count(array_unique(\App\Support\PhProvinces::ALL)));
@@ -182,7 +200,7 @@ return [
     },
     'registration is audited and the chain stays valid' => function () use ($pdo): void {
         $count = (int) $pdo->query("SELECT COUNT(*) FROM audit_logs WHERE action = 'business.registered'")->fetchColumn();
-        assertSame(4, $count, 'one entry per successful sign-up above (cool-breeze, rosales-cool, cebu-cool, the logo sign-up)');
+        assertSame(5, $count, 'one entry per successful sign-up above (cool-breeze, rosales-cool, cebu-cool, name-parts, the logo sign-up)');
         assertSame(null, (new AuditLogger($pdo))->verifyChain());
     },
     'production refuses registration without a bot secret' => function () use ($pdo, $valid): void {
@@ -258,10 +276,10 @@ return [
         }
     },
     'migration 003 rolls back cleanly' => function () use ($db): void {
-        assertSame(['006', '005', '004', '003'], $db['migrator']->down(4));
+        assertSame(['007', '006', '005', '004', '003'], $db['migrator']->down(5));
         $cols = $db['pdo']->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME LIKE 'terms_%'")->fetchColumn();
         assertSame(0, (int) $cols);
-        assertSame(['003', '004', '005', '006'], $db['migrator']->up());
+        assertSame(['003', '004', '005', '006', '007'], $db['migrator']->up());
     },
     'cleanup test database' => function () use ($db): void {
         dropTestDb($db);

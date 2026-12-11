@@ -21,6 +21,9 @@ final class RegistrationController
     public const REGISTER_MAX_PER_HOUR = 5;
     public const SLUG_CHECKS_PER_MINUTE = 60;
     public const PLANS = ['free', 'starter', 'pro', 'enterprise'];
+    public const NAME_SUFFIXES = ['Jr.', 'Sr.', 'II', 'III', 'IV', 'V'];
+    /** Letters (any script, with accents), then letters, spaces, periods, apostrophes or hyphens. */
+    private const NAME_PATTERN = "/^\\p{L}[\\p{L}\\p{M} .'\\x{2019}-]*$/u";
     private const ALLOWED_LOGO_MIMES = [
         'image/jpeg' => 'jpg',
         'image/png' => 'png',
@@ -71,7 +74,11 @@ final class RegistrationController
         $data = [
             'business_name' => $in->string('business_name', true, 150, 2),
             'slug' => $in->string('slug', true, SlugPolicy::MAX),
-            'owner_name' => $in->string('owner_name', true, 150, 2),
+            'owner_name' => null,
+            'owner_first_name' => null,
+            'owner_middle_name' => null,
+            'owner_last_name' => null,
+            'owner_suffix' => null,
             'email' => $in->email('email'),
             'phone' => $in->phone('phone'),
             'password' => $in->password('password', 1, 256),
@@ -82,6 +89,29 @@ final class RegistrationController
             'postal_code' => $in->string('postal_code', false, 10),
             'plan' => $in->oneOf('plan', self::PLANS, 'free'),
         ];
+        // The sign-up form sends the owner's name in parts; older clients send owner_name.
+        if (array_key_exists('owner_first_name', $body) || array_key_exists('owner_last_name', $body)) {
+            $parts = [
+                'owner_first_name' => $in->string('owner_first_name', true, 60),
+                'owner_middle_name' => $in->string('owner_middle_name', false, 60),
+                'owner_last_name' => $in->string('owner_last_name', true, 60),
+            ];
+            foreach ($parts as $field => $value) {
+                if ($value !== null && preg_match(self::NAME_PATTERN, $value) !== 1) {
+                    $in->addError($field, 'Use letters, spaces, hyphens, apostrophes and periods only.');
+                }
+            }
+            $suffix = $body['owner_suffix'] ?? null;
+            if ($suffix !== null && $suffix !== '' && (!is_string($suffix) || !in_array($suffix, self::NAME_SUFFIXES, true))) {
+                $in->addError('owner_suffix', 'Choose a suffix from the list.');
+                $suffix = null;
+            }
+            $data = [...$data, ...$parts, 'owner_suffix' => is_string($suffix) && $suffix !== '' ? $suffix : null];
+            $data['owner_name'] = implode(' ', array_filter([$parts['owner_first_name'], $parts['owner_middle_name'], $parts['owner_last_name'], $data['owner_suffix']], static fn (?string $v): bool => $v !== null));
+        } else {
+            $data['owner_name'] = $in->string('owner_name', true, 150, 2);
+        }
+
         // With a province, the city must be in it and the barangay in that city (PSGC lists). Older clients
         // that send no province keep the free-text city and barangay.
         if ($data['province'] !== null) {
@@ -118,7 +148,7 @@ final class RegistrationController
             throw new HttpException(409, 'slug_taken', 'That page address was already taken. Please choose another.', ['fields' => ['slug' => 'This address is already taken.']]);
         }
 
-        /** @var array{business_name: string, slug: string, owner_name: string, email: string, phone: string, password: string, city: string, barangay: ?string, address_line: ?string, province: ?string, postal_code: ?string, plan: string} $data */
+        /** @var array{business_name: string, slug: string, owner_name: string, owner_first_name: ?string, owner_middle_name: ?string, owner_last_name: ?string, owner_suffix: ?string, email: string, phone: string, password: string, city: string, barangay: ?string, address_line: ?string, province: ?string, postal_code: ?string, plan: string} $data */
         $result = $this->service->register($data, $request, $logo, $this->uploadRoot);
         return Response::ok([
             'business' => $result['business'],

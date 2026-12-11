@@ -36,9 +36,9 @@ return [
         assertSame(15, count($statements), 'statement count (2 SET + 12 CREATE + 1 ALTER)');
         assertTrue(!str_contains(implode('', $statements), '-- 001_up.sql'), 'comments stripped');
     },
-    'applies migrations 001-006 and records them' => function () use ($migrator): void {
-        assertSame(['001', '002', '003', '004', '005', '006'], $migrator->up());
-        assertSame(['001', '002', '003', '004', '005', '006'], $migrator->applied());
+    'applies migrations 001-007 and records them' => function () use ($migrator): void {
+        assertSame(['001', '002', '003', '004', '005', '006', '007'], $migrator->up());
+        assertSame(['001', '002', '003', '004', '005', '006', '007'], $migrator->applied());
         assertSame([], $migrator->up(), 'second run is a no-op');
     },
     'creates all 12 core tables' => function () use ($tables, $allTables): void {
@@ -103,9 +103,9 @@ return [
         assertDbRejects(fn () => $business('Bad Slug!'), 'invalid slug accepted');
     },
     'rolls back cleanly and re-applies' => function () use ($migrator, $tables, $allTables, $db): void {
-        assertSame(['006', '005', '004', '003', '002', '001'], $migrator->down(6));
+        assertSame(['007', '006', '005', '004', '003', '002', '001'], $migrator->down(7));
         assertSame([], array_values(array_intersect($allTables, $tables())), 'tables left after down');
-        assertSame(['001', '002', '003', '004', '005', '006'], $migrator->up());
+        assertSame(['001', '002', '003', '004', '005', '006', '007'], $migrator->up());
         assertSame([], array_values(array_diff($allTables, $tables())), 'tables missing after re-up');
         dropTestDb($db);
     },

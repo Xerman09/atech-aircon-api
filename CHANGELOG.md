@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.28.0] - 2026-12-11
+### Added
+- Migration `007`: nullable `first_name`, `middle_name`, `last_name` and `name_suffix` columns on `users` (`007_down.sql` drops them; `full_name` is unchanged).
+- `POST /v1/public/register` accepts the owner's name in parts: `owner_first_name` and `owner_last_name` (required, up to 60 characters, letters, spaces, periods, apostrophes and hyphens), `owner_middle_name` (optional) and `owner_suffix` (optional: Jr., Sr., II, III, IV or V). It stores the parts and builds `full_name` from them ("Juan Santos Dela Cruz Jr."). Clients that still send `owner_name` keep working.
+
 ## [0.27.1] - 2026-12-11
 ### Fixed
 - `data/ph-address.json`: 18 town names and 439 barangay names had a garbled n-tilde from the source ("Las PiÃ±as" instead of "Las Piñas"). The build script now repairs them, so "City of Las Piñas" and "Peñarrubia" match. Test added.

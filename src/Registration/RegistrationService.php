@@ -33,7 +33,7 @@ final class RegistrationService
     }
 
     /**
-     * @param array{business_name: string, slug: string, owner_name: string, email: string, phone: string, password: string, city: string, barangay: ?string, address_line?: ?string, province?: ?string, postal_code?: ?string, plan: string} $data
+     * @param array{business_name: string, slug: string, owner_name: string, owner_first_name?: ?string, owner_middle_name?: ?string, owner_last_name?: ?string, owner_suffix?: ?string, email: string, phone: string, password: string, city: string, barangay: ?string, address_line?: ?string, province?: ?string, postal_code?: ?string, plan: string} $data
      * @param ?array{tmp_name: string, ext: string, mime: string, size: int} $logo
      * @return array{business: array{id: int, slug: string, name: string, status: string, plan: string, logo_path: ?string}, owner: array{id: int, email: string}}
      */
@@ -71,10 +71,12 @@ final class RegistrationService
             }
 
             $this->pdo->prepare(
-                "INSERT INTO users (business_id, role, full_name, email, phone, password_hash, password_changed_at, terms_version, terms_accepted_at, terms_accepted_ip)
-                 VALUES (:b, 'business_admin', :name, :email, :phone, :hash, NOW(), :tv, NOW(), :ip)"
+                "INSERT INTO users (business_id, role, full_name, first_name, middle_name, last_name, name_suffix, email, phone, password_hash, password_changed_at, terms_version, terms_accepted_at, terms_accepted_ip)
+                 VALUES (:b, 'business_admin', :name, :first, :middle, :last, :suffix, :email, :phone, :hash, NOW(), :tv, NOW(), :ip)"
             )->execute([
-                'b' => $businessId, 'name' => $data['owner_name'], 'email' => $data['email'], 'phone' => $data['phone'],
+                'b' => $businessId, 'name' => $data['owner_name'],
+                'first' => $data['owner_first_name'] ?? null, 'middle' => $data['owner_middle_name'] ?? null, 'last' => $data['owner_last_name'] ?? null, 'suffix' => $data['owner_suffix'] ?? null,
+                'email' => $data['email'], 'phone' => $data['phone'],
                 'hash' => $hash, 'tv' => self::TERMS_VERSION, 'ip' => $request->ip,
             ]);
             $userId = (int) $this->pdo->lastInsertId();
