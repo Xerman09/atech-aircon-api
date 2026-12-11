@@ -115,6 +115,31 @@ return [
         assertSame('Choose a province from the list.', $fields['province']);
         assertSame('Enter the 4-digit postal code.', $fields['postal_code']);
     },
+    'rejects a city outside the province and a barangay outside the city' => function () use ($post, $valid): void {
+        $res = $post($valid(['slug' => 'wrong-town', 'email' => 'wrong-town@x.test', 'province' => 'Pangasinan', 'city' => 'City of Marikina', 'barangay' => 'Malanday']));
+        assertSame(422, $res->status);
+        assertSame('Choose a city or municipality in Pangasinan.', $res->body['error']['details']['fields']['city']);
+        $res = $post($valid(['slug' => 'wrong-brgy', 'email' => 'wrong-brgy@x.test', 'province' => 'Pangasinan', 'city' => 'Rosales', 'barangay' => 'Malanday']));
+        assertSame(422, $res->status);
+        assertSame('Choose a barangay in Rosales.', $res->body['error']['details']['fields']['barangay']);
+    },
+    'stores the official spelling of a matched place' => function () use ($post, $valid, $pdo): void {
+        $res = $post($valid(['slug' => 'cebu-cool', 'email' => 'cebu@x.test', 'province' => 'cebu', 'city' => 'city of  cebu', 'barangay' => 'LAHUG']));
+        assertSame(201, $res->status, json_encode($res->body));
+        $row = $pdo->query("SELECT barangay, city, province FROM businesses WHERE slug = 'cebu-cool'")->fetch();
+        assertSame(['barangay' => 'Lahug', 'city' => 'City of Cebu', 'province' => 'Cebu'], $row);
+    },
+    'address data covers every province, Manila districts and big cities' => function (): void {
+        $json = json_decode((string) file_get_contents(dirname(__DIR__) . '/data/ph-address.json'), true);
+        $names = array_keys($json['provinces']);
+        sort($names);
+        $all = \App\Support\PhProvinces::ALL;
+        sort($all);
+        assertSame($all, $names);
+        assertSame([], \App\Support\PhAddress::check('Metro Manila', 'City of Manila', 'Barangay 1')['errors']);
+        assertSame([], \App\Support\PhAddress::check('Benguet', 'City of Baguio', null)['errors']);
+        assertSame([], \App\Support\PhAddress::check('Davao del Sur', 'City of Davao', null)['errors']);
+    },
     'province list has 82 provinces plus Metro Manila' => function (): void {
         assertSame(83, count(\App\Support\PhProvinces::ALL));
         assertSame(83, count(array_unique(\App\Support\PhProvinces::ALL)));
@@ -155,7 +180,7 @@ return [
     },
     'registration is audited and the chain stays valid' => function () use ($pdo): void {
         $count = (int) $pdo->query("SELECT COUNT(*) FROM audit_logs WHERE action = 'business.registered'")->fetchColumn();
-        assertSame(3, $count, 'one entry per successful sign-up above (cool-breeze, rosales-cool, the logo sign-up)');
+        assertSame(4, $count, 'one entry per successful sign-up above (cool-breeze, rosales-cool, cebu-cool, the logo sign-up)');
         assertSame(null, (new AuditLogger($pdo))->verifyChain());
     },
     'production refuses registration without a bot secret' => function () use ($pdo, $valid): void {

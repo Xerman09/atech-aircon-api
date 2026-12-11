@@ -12,6 +12,7 @@ use App\Registration\SlugPolicy;
 use App\Security\BotVerifier;
 use App\Security\RateLimiter;
 use App\Support\Input;
+use App\Support\PhAddress;
 use App\Support\PhProvinces;
 use finfo;
 
@@ -81,12 +82,19 @@ final class RegistrationController
             'postal_code' => $in->string('postal_code', false, 10),
             'plan' => $in->oneOf('plan', self::PLANS, 'free'),
         ];
+        // With a province, the city must be in it and the barangay in that city (PSGC lists). Older clients
+        // that send no province keep the free-text city and barangay.
         if ($data['province'] !== null) {
-            $province = PhProvinces::canonical($data['province']);
-            if ($province === null) {
+            if (PhProvinces::canonical($data['province']) === null) {
                 $in->addError('province', 'Choose a province from the list.');
-            } else {
-                $data['province'] = $province;
+            } elseif ($data['city'] !== null) {
+                $place = PhAddress::check($data['province'], $data['city'], $data['barangay']);
+                foreach ($place['errors'] as $field => $message) {
+                    $in->addError($field, $message);
+                }
+                $data['province'] = $place['province'] ?? $data['province'];
+                $data['city'] = $place['city'] ?? $data['city'];
+                $data['barangay'] = $place['barangay'] ?? $data['barangay'];
             }
         }
         if ($data['postal_code'] !== null && preg_match('/^\d{4}$/', $data['postal_code']) !== 1) {

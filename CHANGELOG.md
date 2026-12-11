@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.27.0] - 2026-12-11
+### Added
+- `data/ph-address.json`: every province (plus Metro Manila), city or municipality and barangay from the PSGC (Philippine Statistics Authority) lists, about 0.5 MB. Built by `marketing-site/scripts/build-ph-address.py`. Independent and highly urbanised cities (Cebu City, Baguio, Davao City and others) are listed under the province they sit in; Manila's districts are folded into City of Manila.
+- `App\Support\PhAddress::check()`: matches province, city and barangay ignoring case and extra spaces and returns the official spelling.
+### Changed
+- `POST /v1/public/register`: when a province is sent, the city must be in that province ("Choose a city or municipality in {province}.") and the barangay in that city ("Choose a barangay in {city}."). The official spelling is stored. Requests with no province keep the old free-text city and barangay.
+- Tests: wrong city, wrong barangay, official spelling stored, data covers every province and big cities (154 passing).
+
 ## [0.26.0] - 2026-12-11
 ### Added
 - `POST /v1/public/register` now saves the full business address: `address_line` (optional, up to 255 characters), `barangay`, `city`, `province` and `postal_code` (optional, exactly 4 digits). Before, only city and barangay were saved.
